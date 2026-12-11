@@ -27,7 +27,9 @@ class AppTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          minimumSize: const Size.fromHeight(50),
+          // Not full-width by default (full width inside a dialog crashes).
+          // Screens that want a full-width button put it in a stretched Column.
+          minimumSize: const Size(64, 50),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
       ),

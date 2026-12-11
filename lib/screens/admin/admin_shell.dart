@@ -4,6 +4,7 @@ import '../../widgets/coming_soon.dart';
 import '../common/account_tab.dart';
 import '../common/notifications_screen.dart';
 import 'admin_home_tab.dart';
+import 'employees_tab.dart';
 
 /// Admin app: 4 tabs at the bottom (Home, Employees, Tickets, Settings).
 class AdminShell extends StatefulWidget {
@@ -22,7 +23,7 @@ class _AdminShellState extends State<AdminShell> {
   Widget build(BuildContext context) {
     const pages = <Widget>[
       AdminHomeTab(),
-      ComingSoon(icon: Icons.people_outline, title: 'Employees', note: 'Employee list and profiles come next.'),
+      EmployeesTab(),
       ComingSoon(icon: Icons.confirmation_number_outlined, title: 'Tickets', note: 'Coming soon.'),
       AccountTab(),
     ];

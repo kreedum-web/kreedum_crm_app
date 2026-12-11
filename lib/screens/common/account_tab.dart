@@ -5,6 +5,9 @@ import '../../core/api_client.dart';
 import '../../core/config.dart';
 import '../../models/app_user.dart';
 import '../../state/auth_provider.dart';
+import '../../widgets/ui.dart';
+import '../employee/weekly_off_sheet.dart';
+import 'change_password_screen.dart';
 
 /// "Me" tab for employees and the account part of the admin's Settings tab:
 /// profile card, test notification, logout.
@@ -30,18 +33,11 @@ class AccountTab extends StatelessWidget {
   }
 
   Future<void> _logout(BuildContext context) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Log out?'),
-        content: const Text("You'll stop getting notifications on this phone until you log in again."),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Log out')),
-        ],
-      ),
-    );
-    if (ok == true && context.mounted) await context.read<AuthProvider>().logout();
+    final ok = await confirm(context,
+        title: 'Log out?',
+        message: "You'll stop getting notifications on this phone until you log in again.",
+        confirmText: 'Log out');
+    if (ok && context.mounted) await context.read<AuthProvider>().logout();
   }
 
   @override
@@ -81,7 +77,8 @@ class AccountTab extends StatelessWidget {
                   subtitle: Text(user.weeklyOffDay == null ? 'Not set yet' : weekDays[user.weeklyOffDay!]),
                   trailing: user.requestedWeeklyOffDay != null
                       ? Chip(label: Text('${weekDays[user.requestedWeeklyOffDay!]} pending'))
-                      : null,
+                      : const Icon(Icons.chevron_right),
+                  onTap: () => showWeeklyOffSheet(context),
                 ),
                 ListTile(
                   leading: const Icon(Icons.face_retouching_natural),
@@ -94,6 +91,12 @@ class AccountTab extends StatelessWidget {
           const SizedBox(height: 12),
           Card(
             child: Column(children: [
+              ListTile(
+                leading: const Icon(Icons.password),
+                title: const Text('Change password'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ChangePasswordScreen())),
+              ),
               ListTile(
                 leading: const Icon(Icons.notifications_active_outlined),
                 title: const Text('Send me a test notification'),

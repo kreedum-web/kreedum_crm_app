@@ -70,6 +70,17 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  /// Changes my password. The server logs out other sessions and gives this
+  /// phone a fresh token, which we must save or the next request would fail.
+  Future<void> changePassword(String current, String next) async {
+    final res = await ApiClient.instance.post('/auth/change-password', {
+      'currentPassword': current,
+      'newPassword': next,
+    });
+    final saved = await SessionStorage.user();
+    if (saved != null) await SessionStorage.save(res['token'] as String, saved);
+  }
+
   Future<void> logout({String? message, bool callServer = true}) async {
     if (status == AuthStatus.loggedOut) return;
     if (callServer) await PushService.instance.stop();

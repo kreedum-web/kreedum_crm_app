@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/api_client.dart';
 import '../../core/theme.dart';
+import 'pending_requests_screen.dart';
 
 /// Admin Home: today's attendance at a glance, things waiting for approval,
 /// and ticket numbers. Data from GET /api/dashboard.
@@ -32,6 +33,11 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
     } on ApiException catch (e) {
       setState(() => _error = e.message);
     }
+  }
+
+  Future<void> _openPending() async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => const PendingRequestsScreen()));
+    _load();
   }
 
   @override
@@ -86,8 +92,8 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
           Card(
             child: Column(children: [
               _Row(icon: Icons.beach_access_outlined, label: 'Leave requests', value: pending['leaves'] as int),
-              _Row(icon: Icons.face_retouching_natural, label: 'Face registrations', value: pending['faces'] as int),
-              _Row(icon: Icons.event_repeat, label: 'Weekly off changes', value: pending['weeklyOff'] as int),
+              _Row(icon: Icons.face_retouching_natural, label: 'Face registrations', value: pending['faces'] as int, onTap: _openPending),
+              _Row(icon: Icons.event_repeat, label: 'Weekly off changes', value: pending['weeklyOff'] as int, onTap: _openPending),
             ]),
           ),
           const SizedBox(height: 20),
@@ -127,17 +133,19 @@ class _Stat extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row({required this.icon, required this.label, required this.value, this.alert = false});
+  const _Row({required this.icon, required this.label, required this.value, this.alert = false, this.onTap});
   final IconData icon;
   final String label;
   final int value;
   final bool alert;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final highlight = alert && value > 0;
     return ListTile(
+      onTap: onTap,
       leading: Icon(icon, color: highlight ? scheme.error : null),
       title: Text(label),
       trailing: Text('$value',
