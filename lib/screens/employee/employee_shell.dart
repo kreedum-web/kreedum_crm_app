@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../widgets/coming_soon.dart';
 import '../common/account_tab.dart';
+import '../../widgets/app_logo.dart';
 import '../common/notifications_screen.dart';
 import 'employee_attendance_tab.dart';
 import 'employee_home_tab.dart';
@@ -29,7 +30,11 @@ class _EmployeeShellState extends State<EmployeeShell> {
     ];
 
     return Scaffold(
-      appBar: AppBar(title: Text(_titles[_tab]), actions: const [NotificationBell()]),
+      appBar: AppBar(
+        leading: const Padding(padding: EdgeInsets.all(10), child: AppLogo(size: 36)),
+        title: Text(_titles[_tab]),
+        actions: const [NotificationBell()],
+      ),
       // IndexedStack keeps each tab's state when you switch between them.
       body: IndexedStack(index: _tab, children: pages),
       bottomNavigationBar: NavigationBar(

@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
-/// Colours and shared styles. Change [brand] to Kreedum's brand colour and the
-/// whole app follows (Material 3 generates the rest of the palette from it).
+/// Colours and shared styles. [brand] is Kreedum's blue from kreedum.com
+/// (its theme-color #2C62E0); Material 3 builds the rest of the palette from it.
 class AppTheme {
-  static const Color brand = Color(0xFF1B4F9C);
+  static const Color brand = Color(0xFF2C62E0);
 
   // Attendance status colours, used by the calendar dots and badges.
   static const Color present = Color(0xFF3B8D2F);
@@ -14,7 +14,9 @@ class AppTheme {
   static const Color off = Color(0xFFB4B2A9);
 
   static ThemeData light() {
-    final scheme = ColorScheme.fromSeed(seedColor: brand);
+    // fidelity keeps the exact brand blue for buttons instead of a softened tone.
+    final scheme = ColorScheme.fromSeed(seedColor: brand, dynamicSchemeVariant: DynamicSchemeVariant.fidelity)
+        .copyWith(primary: brand, onPrimary: Colors.white);
     return ThemeData(
       colorScheme: scheme,
       useMaterial3: true,

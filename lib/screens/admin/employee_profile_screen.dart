@@ -187,7 +187,7 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen> {
           children: [
             // Header
             Row(children: [
-              PersonAvatar(name: emp['name'] as String, photoUrl: face['photoUrl'] as String?, radius: 32),
+              PersonAvatar(name: emp['name'] as String, photoUrl: emp['photoUrl'] as String?, radius: 32),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

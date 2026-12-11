@@ -110,6 +110,11 @@ class _DayDetailScreenState extends State<DayDetailScreen> {
                 style: TextStyle(color: theme.colorScheme.tertiary)),
           ),
         const SizedBox(height: 16),
+        if (d['photosDeleted'] == true)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text('Selfies for this day were deleted after the storage period.', style: TextStyle(color: theme.colorScheme.outline)),
+          ),
         _PunchCard(label: 'Check in', punch: d['checkIn'] as Map?, showDetails: _isAdminView),
         const SizedBox(height: 12),
         _PunchCard(label: 'Check out', punch: d['checkOut'] as Map?, showDetails: _isAdminView),

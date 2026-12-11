@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../core/api_client.dart';
 import '../../core/config.dart';
 import '../../state/auth_provider.dart';
+import '../../widgets/app_logo.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -60,7 +61,7 @@ class _LoginScreenState extends State<LoginScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Icon(Icons.storefront_rounded, size: 56, color: theme.colorScheme.primary),
+                  const Center(child: AppLogo(size: 96)),
                   const SizedBox(height: 12),
                   Text(AppConfig.appName,
                       textAlign: TextAlign.center,

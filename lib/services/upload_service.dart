@@ -15,7 +15,7 @@ class UploadService {
     receiveTimeout: const Duration(seconds: 60),
   ));
 
-  /// [purpose]: 'face' (registration), 'attendance' (check-in/out selfie) or 'ticket'.
+  /// [purpose]: 'face' (registration), 'attendance' (check-in/out selfie), 'profile' or 'ticket'.
   static Future<String> uploadPhoto(String filePath, {required String purpose}) async {
     final res = await ApiClient.instance.get('/uploads/signature', query: {'purpose': purpose});
     final u = Map<String, dynamic>.from(res['upload'] as Map);
@@ -26,6 +26,8 @@ class UploadService {
       'timestamp': u['timestamp'].toString(),
       'signature': u['signature'],
       'folder': u['folder'],
+      // Cloudinary shrinks the photo on arrival; must match what the server signed.
+      if (u['transformation'] != null) 'transformation': u['transformation'],
     });
 
     try {

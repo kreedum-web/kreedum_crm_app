@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../widgets/coming_soon.dart';
 import '../common/account_tab.dart';
+import '../../widgets/app_logo.dart';
 import '../common/notifications_screen.dart';
 import 'admin_home_tab.dart';
 import 'attendance_settings_screen.dart';
@@ -31,7 +32,11 @@ class _AdminShellState extends State<AdminShell> {
     ];
 
     return Scaffold(
-      appBar: AppBar(title: Text(_titles[_tab]), actions: const [NotificationBell()]),
+      appBar: AppBar(
+        leading: const Padding(padding: EdgeInsets.all(10), child: AppLogo(size: 36)),
+        title: Text(_titles[_tab]),
+        actions: const [NotificationBell()],
+      ),
       body: IndexedStack(index: _tab, children: pages),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,

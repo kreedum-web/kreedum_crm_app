@@ -171,7 +171,7 @@ class _EmployeeTile extends StatelessWidget {
         onTap: onTap,
         leading: PersonAvatar(
           name: employee['name'] as String,
-          photoUrl: face['photoUrl'] as String?,
+          photoUrl: employee['photoUrl'] as String?,
           dotColor: blocked || isAdmin ? null : DayStatus.color(status),
         ),
         title: Text(employee['name'] as String,

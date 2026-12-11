@@ -102,7 +102,7 @@ class _PendingRequestsScreenState extends State<PendingRequestsScreen> {
             for (final e in _faces)
               Card(
                 child: ListTile(
-                  leading: PersonAvatar(name: e['name'] as String, photoUrl: (e['face'] as Map?)?['photoUrl'] as String?, radius: 26),
+                  leading: PersonAvatar(name: e['name'] as String, photoUrl: (e['face'] as Map?)?['photoUrl'] as String?, radius: 26) /* face photo to approve */,
                   title: Text(e['name'] as String),
                   subtitle: const Text('Tap to see the photo and approve'),
                   trailing: const Icon(Icons.chevron_right),

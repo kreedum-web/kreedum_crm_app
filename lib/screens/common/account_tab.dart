@@ -8,6 +8,7 @@ import '../../state/auth_provider.dart';
 import '../../widgets/ui.dart';
 import '../employee/weekly_off_sheet.dart';
 import 'change_password_screen.dart';
+import 'profile_photo.dart';
 
 /// "Me" tab for employees and the account part of the admin's Settings tab:
 /// profile card, test notification, logout.
@@ -54,7 +55,7 @@ class AccountTab extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Row(children: [
-                CircleAvatar(radius: 28, child: Text(user.initials, style: const TextStyle(fontSize: 18))),
+                const EditableAvatar(radius: 30),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

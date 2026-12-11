@@ -11,6 +11,7 @@ class AppUser {
     this.requestedWeeklyOffDay,
     this.faceStatus = 'none',
     this.facePhotoUrl,
+    this.photoUrl,
   });
 
   final String id;
@@ -23,6 +24,7 @@ class AppUser {
   final int? requestedWeeklyOffDay; // waiting for admin approval
   final String faceStatus; // none | pending | approved | rejected
   final String? facePhotoUrl;
+  final String? photoUrl; // profile picture (falls back to the face photo on the server)
 
   bool get isAdmin => role == 'admin';
 
@@ -46,6 +48,7 @@ class AppUser {
       requestedWeeklyOffDay: weeklyOff['requestedDay'] as int?,
       faceStatus: (face['status'] as String?) ?? 'none',
       facePhotoUrl: face['photoUrl'] as String?,
+      photoUrl: j['photoUrl'] as String?,
     );
   }
 }

@@ -30,6 +30,7 @@ class _AttendanceSettingsScreenState extends State<AttendanceSettingsScreen> {
   double _radius = 150;
   double _threshold = 0.45;
   bool _reminders = true;
+  int _retentionDays = 30;
   String _checkInReminder = '12:00';
   String _checkOutReminder = '20:30';
 
@@ -61,6 +62,7 @@ class _AttendanceSettingsScreenState extends State<AttendanceSettingsScreen> {
         _reminders = s['remindersEnabled'] as bool? ?? true;
         _checkInReminder = s['checkInReminderAt'] as String? ?? '12:00';
         _checkOutReminder = s['checkOutReminderAt'] as String? ?? '20:30';
+        _retentionDays = (s['selfieRetentionDays'] as num?)?.toInt() ?? 30;
         _error = null;
       });
     } on ApiException catch (e) {
@@ -112,6 +114,7 @@ class _AttendanceSettingsScreenState extends State<AttendanceSettingsScreen> {
         'remindersEnabled': _reminders,
         'checkInReminderAt': _checkInReminder,
         'checkOutReminderAt': _checkOutReminder,
+        'selfieRetentionDays': _retentionDays,
       });
       if (!mounted) return;
       showMessage(context, 'Settings saved');
@@ -225,6 +228,35 @@ class _AttendanceSettingsScreenState extends State<AttendanceSettingsScreen> {
               _timeTile('Check-out reminder', _checkOutReminder, 'To anyone who forgot to check out', (v) => _checkOutReminder = v),
             ],
           ]),
+        ),
+        const SizedBox(height: 16),
+
+        Text('Photo storage', style: theme.textTheme.titleSmall),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              DropdownButtonFormField<int>(
+                initialValue: [7, 15, 30, 60, 90, 180].contains(_retentionDays) ? _retentionDays : 30,
+                decoration: const InputDecoration(labelText: 'Delete check-in selfies after'),
+                items: const [
+                  DropdownMenuItem(value: 7, child: Text('7 days')),
+                  DropdownMenuItem(value: 15, child: Text('15 days')),
+                  DropdownMenuItem(value: 30, child: Text('30 days (recommended)')),
+                  DropdownMenuItem(value: 60, child: Text('60 days')),
+                  DropdownMenuItem(value: 90, child: Text('90 days')),
+                  DropdownMenuItem(value: 180, child: Text('180 days')),
+                ],
+                onChanged: (v) => setState(() => _retentionDays = v ?? 30),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Saves space on Cloudinary. Times and attendance status are kept forever; '
+                'only the selfie photos are removed. Face registration photos are never deleted.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ]),
+          ),
         ),
         const SizedBox(height: 24),
         SizedBox(
