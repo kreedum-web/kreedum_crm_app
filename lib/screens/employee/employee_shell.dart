@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../widgets/coming_soon.dart';
 import '../common/account_tab.dart';
 import '../common/notifications_screen.dart';
+import 'employee_attendance_tab.dart';
 import 'employee_home_tab.dart';
 
 /// Employee app: 4 tabs at the bottom (Home, Attendance, Tickets, Me).
@@ -22,7 +23,7 @@ class _EmployeeShellState extends State<EmployeeShell> {
   Widget build(BuildContext context) {
     final pages = <Widget>[
       const EmployeeHomeTab(),
-      const ComingSoon(icon: Icons.calendar_month_outlined, title: 'Attendance calendar', note: 'Coming in the next update.'),
+      const EmployeeAttendanceTab(),
       const ComingSoon(icon: Icons.confirmation_number_outlined, title: 'Tickets', note: 'Coming soon.'),
       const AccountTab(),
     ];

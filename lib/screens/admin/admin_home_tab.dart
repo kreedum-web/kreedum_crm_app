@@ -91,7 +91,7 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
           const SizedBox(height: 8),
           Card(
             child: Column(children: [
-              _Row(icon: Icons.beach_access_outlined, label: 'Leave requests', value: pending['leaves'] as int),
+              _Row(icon: Icons.beach_access_outlined, label: 'Leave requests', value: pending['leaves'] as int, onTap: _openPending),
               _Row(icon: Icons.face_retouching_natural, label: 'Face registrations', value: pending['faces'] as int, onTap: _openPending),
               _Row(icon: Icons.event_repeat, label: 'Weekly off changes', value: pending['weeklyOff'] as int, onTap: _openPending),
             ]),

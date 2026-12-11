@@ -7,6 +7,7 @@ import '../../core/status.dart';
 import '../../models/app_user.dart';
 import '../../state/auth_provider.dart';
 import '../../widgets/ui.dart';
+import '../common/attendance_calendar_view.dart';
 import 'employee_form_screen.dart';
 
 /// Admin: everything about one person. Data from GET /api/employees/:id/overview.
@@ -259,7 +260,24 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen> {
                   leading: Icon(Icons.warning_amber_rounded, color: theme.colorScheme.error),
                   title: Text('Forgot to check out ${month['missingCheckOut']} time(s)'),
                 ),
-              const ListTile(dense: true, title: Text('Full calendar comes in the attendance update.', style: TextStyle(fontStyle: FontStyle.italic))),
+              ListTile(
+                leading: const Icon(Icons.calendar_month_outlined),
+                title: const Text('Open full calendar'),
+                subtitle: const Text('Every day with check-in selfies; fix mistakes'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => Scaffold(
+                        appBar: AppBar(title: Text('${emp['name']} · attendance')),
+                        body: AttendanceCalendarView(employeeId: _id, employeeName: emp['name'] as String),
+                      ),
+                    ),
+                  );
+                  _load();
+                },
+              ),
             ]),
 
             // Tickets

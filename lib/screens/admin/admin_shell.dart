@@ -5,6 +5,7 @@ import '../common/account_tab.dart';
 import '../common/notifications_screen.dart';
 import 'admin_home_tab.dart';
 import 'attendance_settings_screen.dart';
+import 'holidays_screen.dart';
 import 'employees_tab.dart';
 
 /// Admin app: 4 tabs at the bottom (Home, Employees, Tickets, Settings).
@@ -60,6 +61,13 @@ class _AdminSettingsTiles extends StatelessWidget {
           subtitle: const Text('Timings, shop location, face strictness, reminders'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AttendanceSettingsScreen())),
+        ),
+        ListTile(
+          leading: const Icon(Icons.celebration_outlined),
+          title: const Text('Holidays'),
+          subtitle: const Text('Company holidays: nobody is marked absent'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HolidaysScreen())),
         ),
       ]),
     );

@@ -45,7 +45,7 @@ class _EmployeesTabState extends State<EmployeesTab> {
       setState(() {
         _employees = List<Map<String, dynamic>>.from(results[0]['employees'] as List);
         _today = {for (final r in rows) (r['employee'] as Map)['id'].toString(): r};
-        _pending = (pending['faces'] as int) + (pending['weeklyOff'] as int);
+        _pending = (pending['faces'] as int) + (pending['weeklyOff'] as int) + (pending['leaves'] as int);
       });
     } on ApiException catch (e) {
       setState(() => _error = e.message);
@@ -115,7 +115,7 @@ class _EmployeesTabState extends State<EmployeesTab> {
                 child: ListTile(
                   leading: const Icon(Icons.pending_actions),
                   title: Text('$_pending approval${_pending == 1 ? '' : 's'} waiting'),
-                  subtitle: const Text('Face registrations and weekly-off changes'),
+                  subtitle: const Text('Leave, face registrations and weekly-off changes'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () async {
                     await Navigator.push(context, MaterialPageRoute(builder: (_) => const PendingRequestsScreen()));
