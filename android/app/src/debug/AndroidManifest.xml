@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The Flutter tool needs it to communicate with the running application
+         to allow setting breakpoints, to provide hot reload, etc. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- DEBUG BUILDS ONLY: allow plain http:// so the app can reach the backend running
+         on your laptop (http://192.168.x.x:5001). Release builds stay https-only. -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>
