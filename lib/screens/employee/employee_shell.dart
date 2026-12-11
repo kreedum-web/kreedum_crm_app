@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
-import '../../state/auth_provider.dart';
 import '../../widgets/coming_soon.dart';
 import '../common/account_tab.dart';
 import '../common/notifications_screen.dart';
+import 'employee_home_tab.dart';
 
 /// Employee app: 4 tabs at the bottom (Home, Attendance, Tickets, Me).
 class EmployeeShell extends StatefulWidget {
@@ -21,13 +20,8 @@ class _EmployeeShellState extends State<EmployeeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final user = context.watch<AuthProvider>().user!;
     final pages = <Widget>[
-      ComingSoon(
-        icon: Icons.fingerprint,
-        title: 'Hi ${user.name.split(' ').first}',
-        note: 'Check-in and check-out with your face come in the next update.',
-      ),
+      const EmployeeHomeTab(),
       const ComingSoon(icon: Icons.calendar_month_outlined, title: 'Attendance calendar', note: 'Coming in the next update.'),
       const ComingSoon(icon: Icons.confirmation_number_outlined, title: 'Tickets', note: 'Coming soon.'),
       const AccountTab(),

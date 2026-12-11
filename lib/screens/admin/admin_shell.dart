@@ -4,6 +4,7 @@ import '../../widgets/coming_soon.dart';
 import '../common/account_tab.dart';
 import '../common/notifications_screen.dart';
 import 'admin_home_tab.dart';
+import 'attendance_settings_screen.dart';
 import 'employees_tab.dart';
 
 /// Admin app: 4 tabs at the bottom (Home, Employees, Tickets, Settings).
@@ -25,7 +26,7 @@ class _AdminShellState extends State<AdminShell> {
       AdminHomeTab(),
       EmployeesTab(),
       ComingSoon(icon: Icons.confirmation_number_outlined, title: 'Tickets', note: 'Coming soon.'),
-      AccountTab(),
+      AccountTab(extra: [_AdminSettingsTiles()]),
     ];
 
     return Scaffold(
@@ -41,6 +42,26 @@ class _AdminShellState extends State<AdminShell> {
           NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: 'Settings'),
         ],
       ),
+    );
+  }
+}
+
+/// Extra settings for the admin, shown above the account section.
+class _AdminSettingsTiles extends StatelessWidget {
+  const _AdminSettingsTiles();
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Column(children: [
+        ListTile(
+          leading: const Icon(Icons.schedule),
+          title: const Text('Attendance settings'),
+          subtitle: const Text('Timings, shop location, face strictness, reminders'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AttendanceSettingsScreen())),
+        ),
+      ]),
     );
   }
 }

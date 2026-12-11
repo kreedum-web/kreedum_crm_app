@@ -104,6 +104,12 @@ class AccountTab extends StatelessWidget {
                 onTap: () => _testPush(context),
               ),
               ListTile(
+                leading: const Icon(Icons.description_outlined),
+                title: const Text('Open-source licenses'),
+                subtitle: const Text('Includes the face recognition models (Google MediaPipe, Intel)'),
+                onTap: () => showLicensePage(context: context, applicationName: AppConfig.appName),
+              ),
+              ListTile(
                 leading: Icon(Icons.logout, color: theme.colorScheme.error),
                 title: Text('Log out', style: TextStyle(color: theme.colorScheme.error)),
                 onTap: () => _logout(context),

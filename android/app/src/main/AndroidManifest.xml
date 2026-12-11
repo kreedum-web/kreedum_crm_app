@@ -1,6 +1,17 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Talk to the backend (release builds need this explicitly). -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Face check-in selfies. -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera.front" android:required="false"/>
+    <!-- Check-in only near the shop. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <!-- Show notifications (Android 13+ asks the user). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+
     <application
-        android:label="kreedum_crm"
+        android:label="Kreedum CRM"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

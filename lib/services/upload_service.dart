@@ -1,0 +1,42 @@
+import 'package:dio/dio.dart';
+
+import '../core/api_client.dart';
+
+/// Uploads a photo straight from the phone to Cloudinary.
+///
+/// 1. Ask OUR backend for a one-time "signature" (proves the upload is allowed).
+/// 2. Send the photo + signature to Cloudinary.
+/// 3. Cloudinary returns the photo's link, which we then send to our backend.
+/// Our server never handles the image itself, which keeps it fast.
+class UploadService {
+  static final Dio _dio = Dio(BaseOptions(
+    connectTimeout: const Duration(seconds: 20),
+    sendTimeout: const Duration(seconds: 60),
+    receiveTimeout: const Duration(seconds: 60),
+  ));
+
+  /// [purpose]: 'face' (registration), 'attendance' (check-in/out selfie) or 'ticket'.
+  static Future<String> uploadPhoto(String filePath, {required String purpose}) async {
+    final res = await ApiClient.instance.get('/uploads/signature', query: {'purpose': purpose});
+    final u = Map<String, dynamic>.from(res['upload'] as Map);
+
+    final form = FormData.fromMap({
+      'file': await MultipartFile.fromFile(filePath, filename: 'photo.jpg'),
+      'api_key': u['apiKey'],
+      'timestamp': u['timestamp'].toString(),
+      'signature': u['signature'],
+      'folder': u['folder'],
+    });
+
+    try {
+      final up = await _dio.post(u['uploadUrl'] as String, data: form);
+      final url = (up.data as Map)['secure_url'] as String?;
+      if (url == null) throw ApiException('Photo upload failed. Please try again.');
+      return url;
+    } on DioException catch (e) {
+      final data = e.response?.data;
+      final msg = (data is Map && data['error'] is Map) ? (data['error'] as Map)['message'] : null;
+      throw ApiException(msg is String ? 'Photo upload failed: $msg' : 'Photo upload failed. Check your internet and try again.');
+    }
+  }
+}
