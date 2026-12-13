@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../core/api_client.dart';
 import '../../core/ticket_ui.dart';
 import '../../state/auth_provider.dart';
+import '../../widgets/select_field.dart';
 import '../../widgets/ui.dart';
+import '../common/library_screen.dart';
 import 'attach_photo.dart';
 import 'ticket_form_screen.dart';
 
@@ -63,7 +66,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
     setState(() => _sending = true);
     try {
       await ApiClient.instance.post('/tickets/$_id/comments', {
-        'text': text.isEmpty ? '(photo)' : text,
+        'text': text.isEmpty ? '(attachment)' : text,
         'attachments': _commentPhotos,
       });
       _comment.clear();
@@ -84,7 +87,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _StatusSheet(ticketId: _id, options: options, isLead: _ticket!['type'] == 'lead'),
+      builder: (_) => _StatusSheet(ticketId: _id, options: options, isLead: _ticket!['type'] == 'lead', from: _ticket!['status'] as String),
     );
     if (changed == true) _load();
   }
@@ -121,6 +124,82 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
     }
   }
 
+  /// Shares the whole ticket as text (WhatsApp, SMS, email…), with links to its files.
+  Future<void> _share() async {
+    final t = _ticket!;
+    final f = DateFormat('d MMM yyyy, h:mm a');
+    final customer = (t['customer'] as Map?) ?? {};
+    final files = List<Map<String, dynamic>>.from((t['attachments'] as List?) ?? []);
+    final lines = <String>[
+      '*${t['code']} · ${t['title']}*',
+      'Status: ${TicketUi.statusLabel(t['status'] as String?)}',
+      'Type: ${TicketUi.typeLabel(t['type'] as String?)} · Priority: ${TicketUi.priorityLabel(t['priority'] as String?)}',
+      'Assigned to: ${(t['assignedTo'] as Map?)?['name'] ?? '—'}',
+      'Created by: ${(t['createdBy'] as Map?)?['name'] ?? '—'}',
+      if (t['dueAt'] != null) 'Due: ${f.format(DateTime.parse(t['dueAt'] as String).toLocal())}',
+      if (customer['name'] != null || customer['phone'] != null)
+        'Customer: ${[customer['name'], customer['phone']].whereType<String>().join(' · ')}',
+      if ((t['description'] as String?)?.isNotEmpty == true) '\n${t['description']}',
+      if (files.isNotEmpty) '\nAttachments:',
+      for (final a in files) '${isPdf(a) ? '📄' : '🖼'} ${a['url']}',
+      '\n— Kreedum CRM',
+    ];
+    await SharePlus.instance.share(ShareParams(text: lines.join('\n'), subject: '${t['code']} · ${t['title']}'));
+  }
+
+  Future<void> _approve() async {
+    final res = await showModalBottomSheet<Map<String, String?>>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _ApproveSheet(currentAssignee: (_ticket!['assignedTo'] as Map?)?['id']?.toString()),
+    );
+    if (res == null) return;
+    try {
+      await ApiClient.instance.post('/tickets/$_id/approve', {
+        if (res['assignedTo'] != null) 'assignedTo': res['assignedTo'],
+        if ((res['note'] ?? '').isNotEmpty) 'note': res['note'],
+      });
+      if (mounted) showMessage(context, 'Approved. The assignee has been notified.');
+      _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _reject() async {
+    final reason = await askText(context, title: 'Reject this ticket?', label: 'Reason (sent to the employee)', confirmText: 'Reject', minLength: 3);
+    if (reason == null) return;
+    try {
+      await ApiClient.instance.post('/tickets/$_id/reject', {'note': reason});
+      _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  /// Admin review of submitted work: close it, or send it back with a note.
+  Future<void> _review(bool complete) async {
+    final note = await askText(
+      context,
+      title: complete ? 'Mark as complete?' : 'Send back for more work?',
+      label: complete ? 'Note (optional)' : 'What still needs doing?',
+      confirmText: complete ? 'Complete' : 'Send back',
+      required: !complete,
+      minLength: complete ? 0 : 3,
+    );
+    if (note == null) return;
+    try {
+      await ApiClient.instance.post('/tickets/$_id/status', {
+        'status': complete ? 'verified' : 'in_progress',
+        if (note.isNotEmpty) 'note': note,
+      });
+      _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
   Future<void> _edit() async {
     final saved = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => TicketFormScreen(existing: _ticket)));
     if (saved != null) _load();
@@ -149,7 +228,10 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(t['code'] as String? ?? 'Ticket'),
-        actions: [if (me.isAdmin) IconButton(tooltip: 'Edit', icon: const Icon(Icons.edit_outlined), onPressed: _edit)],
+        actions: [
+          IconButton(tooltip: 'Share', icon: const Icon(Icons.share_outlined), onPressed: _share),
+          if (me.isAdmin) IconButton(tooltip: 'Edit', icon: const Icon(Icons.edit_outlined), onPressed: _edit),
+        ],
       ),
       body: RefreshIndicator(
         onRefresh: _load,
@@ -209,6 +291,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
             AttachmentStrip(attachments: attachments),
           ],
           const SizedBox(height: 12),
+          ..._stageCards(context, t, me.isAdmin, me.id),
           Row(children: [
             if (canChange)
               Expanded(
@@ -248,11 +331,22 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
                   ),
                 Row(children: [
                   IconButton(
-                    tooltip: 'Add photo',
-                    icon: const Icon(Icons.add_a_photo_outlined),
+                    tooltip: 'Attach photo or PDF',
+                    icon: const Icon(Icons.attach_file),
                     onPressed: () async {
-                      final p = await pickTicketPhoto(context);
+                      final p = await pickAttachment(context);
                       if (p != null) setState(() => _commentPhotos.add(p));
+                    },
+                  ),
+                  IconButton(
+                    tooltip: 'Insert quick link',
+                    icon: const Icon(Icons.link),
+                    onPressed: () async {
+                      final text = await pickQuickLink(context);
+                      if (text == null) return;
+                      final cur = _comment.text;
+                      _comment.text = cur.isEmpty ? text : '$cur\n$text';
+                      _comment.selection = TextSelection.collapsed(offset: _comment.text.length);
                     },
                   ),
                   Expanded(
@@ -281,6 +375,134 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
   }
 
   String _date(String? iso) => iso == null ? '' : DateFormat('d MMM').format(DateTime.parse(iso).toLocal());
+
+  /// The coloured cards that explain where the ticket is in its life:
+  /// waiting for approval, rejected, submitted for review.
+  List<Widget> _stageCards(BuildContext context, Map<String, dynamic> t, bool isAdmin, String myId) {
+    final theme = Theme.of(context);
+    final status = t['status'] as String;
+    Widget card({required Color color, required IconData icon, required String title, String? subtitle, List<Widget> actions = const []}) {
+      return Card(
+        color: color.withValues(alpha: 0.12),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(icon, color: color),
+              const SizedBox(width: 8),
+              Expanded(child: Text(title, style: TextStyle(fontWeight: FontWeight.w600, color: color))),
+            ]),
+            if (subtitle != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(subtitle)),
+            if (actions.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Row(children: actions)),
+          ]),
+        ),
+      );
+    }
+
+    final rejection = _timeline.lastWhere((a) => a['kind'] == 'rejected', orElse: () => const {})['text'] as String?;
+    return [
+      if (status == 'pending_approval' && isAdmin)
+        card(
+          color: TicketUi.statusColor(status),
+          icon: Icons.verified_user_outlined,
+          title: 'Created by ${(t['createdBy'] as Map?)?['name'] ?? 'an employee'}: needs your approval',
+          subtitle: 'Approve to start the work (you can change who it is assigned to), or reject with a reason.',
+          actions: [
+            OutlinedButton(onPressed: _reject, child: const Text('Reject')),
+            const SizedBox(width: 8),
+            FilledButton(onPressed: _approve, child: const Text('Approve')),
+          ],
+        ),
+      if (status == 'pending_approval' && !isAdmin)
+        card(
+          color: TicketUi.statusColor(status),
+          icon: Icons.hourglass_top,
+          title: 'Waiting for admin approval',
+          subtitle: "You'll get a notification when it's approved.",
+        ),
+      if (status == 'rejected')
+        card(color: TicketUi.statusColor(status), icon: Icons.block, title: 'Not approved', subtitle: rejection),
+      if (status == 'done' && isAdmin)
+        card(
+          color: TicketUi.statusColor(status),
+          icon: Icons.rate_review_outlined,
+          title: 'Work submitted: please review',
+          subtitle: 'Check the note and files in the timeline below, then close it or send it back.',
+          actions: [
+            OutlinedButton(onPressed: () => _review(false), child: const Text('Send back')),
+            const SizedBox(width: 8),
+            FilledButton(onPressed: () => _review(true), child: const Text('Mark complete')),
+          ],
+        ),
+      if (status == 'done' && !isAdmin)
+        card(
+          color: TicketUi.statusColor(status),
+          icon: Icons.rate_review_outlined,
+          title: 'Submitted for review',
+          subtitle: 'Admin will check the work and mark it complete.',
+        ),
+      if (status == 'verified')
+        card(color: TicketUi.statusColor(status), icon: Icons.task_alt, title: 'Completed', subtitle: 'Reviewed and closed by admin.'),
+    ];
+  }
+}
+
+/// Admin approval: optionally change who does the work, plus an optional note.
+class _ApproveSheet extends StatefulWidget {
+  const _ApproveSheet({required this.currentAssignee});
+  final String? currentAssignee;
+
+  @override
+  State<_ApproveSheet> createState() => _ApproveSheetState();
+}
+
+class _ApproveSheetState extends State<_ApproveSheet> {
+  List<Map<String, dynamic>> _people = [];
+  String? _assignee;
+  final _note = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _assignee = widget.currentAssignee;
+    ApiClient.instance.get('/people').then((res) {
+      if (mounted) setState(() => _people = List<Map<String, dynamic>>.from(res['people'] as List));
+    }).catchError((_) {});
+  }
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('Approve ticket', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 14),
+        SelectField<String>(
+          label: 'Assigned to',
+          value: _people.any((p) => p['id'].toString() == _assignee) ? _assignee : null,
+          hint: _people.isEmpty ? 'Loading…' : 'Choose person',
+          options: [for (final p in _people) SelectOption(p['id'].toString(), p['name'] as String, subtitle: p['department'] as String?)],
+          onChanged: (v) => setState(() => _assignee = v),
+        ),
+        const SizedBox(height: 12),
+        TextField(controller: _note, decoration: const InputDecoration(labelText: 'Note (optional)')),
+        const SizedBox(height: 16),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, <String, String?>{
+            'assignedTo': _assignee != widget.currentAssignee ? _assignee : null,
+            'note': _note.text.trim(),
+          }),
+          child: const Text('Approve'),
+        ),
+      ]),
+    );
+  }
 }
 
 class _Info extends StatelessWidget {
@@ -331,7 +553,11 @@ class _TimelineItem extends StatelessWidget {
         headline = who;
         icon = Icons.chat_bubble_outline;
       case 'status':
-        headline = '$who: ${TicketUi.statusLabel(from)} → ${TicketUi.statusLabel(to)}';
+        headline = to == 'done'
+            ? '$who submitted the work for review'
+            : to == 'verified'
+                ? '$who marked it complete'
+                : '$who: ${TicketUi.statusLabel(from)} → ${TicketUi.statusLabel(to)}';
         icon = Icons.swap_horiz;
       case 'assigned':
         headline = '$who reassigned it from ${from ?? '—'} to ${to ?? '—'}';
@@ -342,6 +568,12 @@ class _TimelineItem extends StatelessWidget {
       case 'due':
         headline = to == null ? '$who removed the due date' : '$who set due ${_when(to)}';
         icon = Icons.event_outlined;
+      case 'approved':
+        headline = '$who approved the ticket';
+        icon = Icons.verified_outlined;
+      case 'rejected':
+        headline = '$who rejected the ticket';
+        icon = Icons.block;
       case 'follow_up':
         headline = to == 'cleared' ? '$who cleared the follow-up' : '$who set a follow-up for ${_when(to)}';
         icon = Icons.alarm_outlined;
@@ -360,7 +592,7 @@ class _TimelineItem extends StatelessWidget {
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(headline, style: const TextStyle(fontWeight: FontWeight.w600)),
-            if (body != null && body.isNotEmpty && body != '(photo)')
+            if (body != null && body.isNotEmpty && body != '(photo)' && body != '(attachment)')
               Container(
                 margin: const EdgeInsets.only(top: 4),
                 padding: const EdgeInsets.all(10),
@@ -380,8 +612,9 @@ class _TimelineItem extends StatelessWidget {
 /// Bottom sheet: pick the new status, add a note / photo (needed for Done),
 /// and the outcome for leads.
 class _StatusSheet extends StatefulWidget {
-  const _StatusSheet({required this.ticketId, required this.options, required this.isLead});
+  const _StatusSheet({required this.ticketId, required this.options, required this.isLead, required this.from});
   final String ticketId;
+  final String from;
   final List<String> options;
   final bool isLead;
 
@@ -408,7 +641,7 @@ class _StatusSheetState extends State<_StatusSheet> {
     if (_status == null) {
       problem = 'Choose the new status';
     } else if (_status == 'done' && _note.text.trim().isEmpty && _photos.isEmpty) {
-      problem = 'Add a note or a photo showing the work is done';
+      problem = 'Add a note, photo or PDF showing the work is done';
     } else if (_status == 'done' && widget.isLead && _outcome == null) {
       problem = 'Did we win or lose this lead?';
     }
@@ -447,7 +680,7 @@ class _StatusSheetState extends State<_StatusSheet> {
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final s in widget.options)
               ChoiceChip(
-                label: Text(s == 'open' && widget.options.length == 1 ? 'Reopen' : TicketUi.statusLabel(s)),
+                label: Text(TicketUi.actionLabel(s, widget.from)),
                 selected: _status == s,
                 onSelected: (_) => setState(() => _status = s),
               ),
@@ -470,17 +703,17 @@ class _StatusSheetState extends State<_StatusSheet> {
             maxLines: 3,
             minLines: 1,
             textCapitalization: TextCapitalization.sentences,
-            decoration: InputDecoration(labelText: _status == 'done' ? 'What was done? (or add a photo)' : 'Note (optional)'),
+            decoration: InputDecoration(labelText: _status == 'done' ? 'What was done? (or attach a photo / PDF)' : 'Note (optional)'),
           ),
           const SizedBox(height: 8),
           Row(children: [
             TextButton.icon(
               onPressed: () async {
-                final p = await pickTicketPhoto(context);
+                final p = await pickAttachment(context);
                 if (p != null) setState(() => _photos.add(p));
               },
-              icon: const Icon(Icons.add_a_photo_outlined),
-              label: const Text('Add photo'),
+              icon: const Icon(Icons.attach_file),
+              label: const Text('Attach photo or PDF'),
             ),
           ]),
           AttachmentStrip(attachments: _photos, size: 56, onRemove: (i) => setState(() => _photos.removeAt(i))),

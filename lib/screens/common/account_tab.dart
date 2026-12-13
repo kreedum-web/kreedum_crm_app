@@ -8,6 +8,7 @@ import '../../state/auth_provider.dart';
 import '../../widgets/ui.dart';
 import '../employee/weekly_off_sheet.dart';
 import 'change_password_screen.dart';
+import 'library_screen.dart';
 import 'profile_photo.dart';
 
 /// "Me" tab for employees and the account part of the admin's Settings tab:
@@ -60,7 +61,7 @@ class AccountTab extends StatelessWidget {
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(user.name, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-                    Text([user.designation, user.department].whereType<String>().join(' · ').ifEmpty(user.isAdmin ? 'Admin' : 'Employee'),
+                    Text([user.department].whereType<String>().join(' · ').ifEmpty(user.isAdmin ? 'Admin' : 'Employee'),
                         style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.outline)),
                     Text(user.phone, style: theme.textTheme.bodySmall),
                   ]),
@@ -81,6 +82,12 @@ class AccountTab extends StatelessWidget {
                       : const Icon(Icons.chevron_right),
                   onTap: () => showWeeklyOffSheet(context),
                 ),
+                if (user.govIdMasked != null)
+                  ListTile(
+                    leading: const Icon(Icons.badge_outlined),
+                    title: Text(user.govIdLabel ?? 'Government ID'),
+                    subtitle: Text(user.govIdMasked!),
+                  ),
                 ListTile(
                   leading: const Icon(Icons.face_retouching_natural),
                   title: const Text('Face registration'),
@@ -92,6 +99,13 @@ class AccountTab extends StatelessWidget {
           const SizedBox(height: 12),
           Card(
             child: Column(children: [
+              if (!user.isAdmin)
+                ListTile(
+                  leading: const Icon(Icons.collections_bookmark_outlined),
+                  title: const Text('Quick links & files'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LibraryScreen())),
+                ),
               ListTile(
                 leading: const Icon(Icons.password),
                 title: const Text('Change password'),

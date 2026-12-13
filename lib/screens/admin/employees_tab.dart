@@ -58,7 +58,7 @@ class _EmployeesTabState extends State<EmployeesTab> {
     return _employees.where((e) {
       if (_filter != 'all' && e['status'] != _filter) return false;
       if (q.isEmpty) return true;
-      return [e['name'], e['phone'], e['designation'], e['department']]
+      return [e['name'], e['phone'], e['department']]
           .whereType<String>()
           .any((v) => v.toLowerCase().contains(q));
     }).toList();
@@ -159,7 +159,7 @@ class _EmployeeTile extends StatelessWidget {
     } else if (isAdmin) {
       subtitle = 'Admin';
     } else if (status == null) {
-      subtitle = employee['designation'] as String? ?? '';
+      subtitle = employee['department'] as String? ?? '';
     } else {
       final inAt = today?['checkIn'] as String?;
       subtitle = inAt != null ? '${DayStatus.label(status)} · in at $inAt' : DayStatus.label(status);

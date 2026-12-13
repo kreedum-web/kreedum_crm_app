@@ -24,16 +24,29 @@ class TicketUi {
       };
 
   static String statusLabel(String? s) => switch (s) {
+        'pending_approval' => 'Waiting for approval',
         'open' => 'Open',
         'in_progress' => 'In progress',
         'waiting' => 'Waiting',
-        'done' => 'Done',
-        'verified' => 'Verified',
+        'done' => 'Submitted for review',
+        'verified' => 'Completed',
         'cancelled' => 'Cancelled',
+        'rejected' => 'Rejected',
         _ => '—',
       };
 
+  /// Label for the button that moves a ticket to [s] (some read better as actions).
+  static String actionLabel(String s, String from) => switch (s) {
+        'done' => 'Submit for review',
+        'verified' => 'Mark complete',
+        'in_progress' when from == 'done' => 'Send back',
+        'open' when from == 'verified' || from == 'cancelled' => 'Reopen',
+        _ => statusLabel(s),
+      };
+
   static Color statusColor(String? s) => switch (s) {
+        'pending_approval' => const Color(0xFFB7791F),
+        'rejected' => const Color(0xFFD64545),
         'open' => const Color(0xFF2C62E0),
         'in_progress' => const Color(0xFFE59A1C),
         'waiting' => const Color(0xFF8E6CD8),
@@ -64,6 +77,9 @@ class TicketUi {
       return ['open', 'in_progress', 'waiting', 'done'].where((s) => s != current).toList();
     }
     return switch (current) {
+      // Approval has its own Approve / Reject buttons.
+      'pending_approval' || 'rejected' => const [],
+      // Admin reviews submitted work: complete it, or send it back.
       'done' => ['verified', 'in_progress', 'cancelled'],
       'verified' || 'cancelled' => ['open'],
       _ => ['open', 'in_progress', 'waiting', 'done', 'cancelled'].where((s) => s != current).toList(),

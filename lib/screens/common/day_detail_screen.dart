@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../../core/api_client.dart';
 import '../../core/status.dart';
+import '../../widgets/select_field.dart';
 import '../../widgets/ui.dart';
 
 /// One day: status, check-in/out times and selfies.
@@ -239,12 +240,12 @@ class _FixDaySheetState extends State<_FixDaySheet> {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('Fix this day', style: theme.textTheme.titleLarge),
           const SizedBox(height: 12),
-          DropdownButtonFormField<String?>(
-            initialValue: _status,
-            decoration: const InputDecoration(labelText: 'Status'),
-            items: [
-              const DropdownMenuItem<String?>(value: null, child: Text('Keep / work out from check-in time')),
-              for (final s in _statuses) DropdownMenuItem<String?>(value: s, child: Text(DayStatus.label(s))),
+          SelectField<String?>(
+            label: 'Status',
+            value: _status,
+            options: [
+              const SelectOption<String?>(null, 'Keep / work out from check-in time'),
+              for (final s in _statuses) SelectOption<String?>(s, DayStatus.label(s)),
             ],
             onChanged: (v) => setState(() => _status = v),
           ),

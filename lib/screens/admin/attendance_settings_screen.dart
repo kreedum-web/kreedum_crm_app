@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/api_client.dart';
 import '../../services/location_service.dart';
+import '../../widgets/select_field.dart';
 import '../../widgets/ui.dart';
 
 /// Admin: attendance rules, shop location and reminder times.
@@ -236,16 +237,16 @@ class _AttendanceSettingsScreenState extends State<AttendanceSettingsScreen> {
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              DropdownButtonFormField<int>(
-                initialValue: [7, 15, 30, 60, 90, 180].contains(_retentionDays) ? _retentionDays : 30,
-                decoration: const InputDecoration(labelText: 'Delete check-in selfies after'),
-                items: const [
-                  DropdownMenuItem(value: 7, child: Text('7 days')),
-                  DropdownMenuItem(value: 15, child: Text('15 days')),
-                  DropdownMenuItem(value: 30, child: Text('30 days (recommended)')),
-                  DropdownMenuItem(value: 60, child: Text('60 days')),
-                  DropdownMenuItem(value: 90, child: Text('90 days')),
-                  DropdownMenuItem(value: 180, child: Text('180 days')),
+              SelectField<int>(
+                label: 'Delete check-in selfies after',
+                value: [7, 15, 30, 60, 90, 180].contains(_retentionDays) ? _retentionDays : 30,
+                options: const [
+                  SelectOption(7, '7 days'),
+                  SelectOption(15, '15 days'),
+                  SelectOption(30, '30 days (recommended)'),
+                  SelectOption(60, '60 days'),
+                  SelectOption(90, '90 days'),
+                  SelectOption(180, '180 days'),
                 ],
                 onChanged: (v) => setState(() => _retentionDays = v ?? 30),
               ),

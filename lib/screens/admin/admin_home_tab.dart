@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/api_client.dart';
 import '../../core/theme.dart';
+import '../tickets/tickets_list.dart';
 import 'pending_requests_screen.dart';
 
 /// Admin Home: today's attendance at a glance, things waiting for approval,
@@ -33,6 +34,14 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
     } on ApiException catch (e) {
       setState(() => _error = e.message);
     }
+  }
+
+  Future<void> _openTickets(String filter, String title) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: Text(title)), body: TicketsList(initialFilter: filter))),
+    );
+    _load();
   }
 
   Future<void> _openPending() async {
@@ -94,6 +103,8 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
               _Row(icon: Icons.beach_access_outlined, label: 'Leave requests', value: pending['leaves'] as int, onTap: _openPending),
               _Row(icon: Icons.face_retouching_natural, label: 'Face registrations', value: pending['faces'] as int, onTap: _openPending),
               _Row(icon: Icons.event_repeat, label: 'Weekly off changes', value: pending['weeklyOff'] as int, onTap: _openPending),
+              _Row(icon: Icons.verified_user_outlined, label: 'Tickets to approve', value: (pending['ticketApprovals'] as int?) ?? 0, onTap: () => _openTickets('approval', 'Tickets to approve')),
+              _Row(icon: Icons.rate_review_outlined, label: 'Work to review', value: (pending['ticketReviews'] as int?) ?? 0, onTap: () => _openTickets('review', 'Work to review')),
             ]),
           ),
           const SizedBox(height: 20),
@@ -104,7 +115,7 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
               _Row(icon: Icons.warning_amber_rounded, label: 'Overdue', value: tickets['overdue'] as int, alert: true),
               _Row(icon: Icons.today_outlined, label: 'Due today', value: tickets['dueToday'] as int),
               _Row(icon: Icons.pending_actions_outlined, label: 'Open (all active)', value: tickets['active'] as int),
-              _Row(icon: Icons.task_alt, label: 'Done, waiting to verify', value: tickets['done'] as int),
+              _Row(icon: Icons.task_alt, label: 'Completed (last 7 days)', value: (tickets['doneLast7Days'] as int?) ?? 0),
             ]),
           ),
         ],

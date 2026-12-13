@@ -1,24 +1,30 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/upload_service.dart';
 import '../../widgets/ui.dart';
 import '../common/photo_capture_screen.dart';
 
-/// Asks "Camera or Gallery?", uploads the photo, and returns the attachment
-/// ({url, name}) to send with a ticket, status change or comment. Null if cancelled.
-Future<Map<String, String>?> pickTicketPhoto(BuildContext context) async {
+/// Asks "Camera, Gallery or PDF?", uploads the file, and returns the attachment
+/// ({url, name, type}) to send with a ticket, status change or comment. Null if cancelled.
+/// Set [allowPdf] to false where only pictures make sense.
+Future<Map<String, String>?> pickAttachment(BuildContext context, {bool allowPdf = true, String photoPurpose = 'ticket', String pdfPurpose = 'document'}) async {
   final source = await showModalBottomSheet<String>(
     context: context,
     showDragHandle: true,
     builder: (ctx) => SafeArea(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         ListTile(leading: const Icon(Icons.photo_camera_outlined), title: const Text('Take a photo'), onTap: () => Navigator.pop(ctx, 'camera')),
-        ListTile(leading: const Icon(Icons.photo_library_outlined), title: const Text('Choose from gallery'), onTap: () => Navigator.pop(ctx, 'gallery')),
+        ListTile(leading: const Icon(Icons.photo_library_outlined), title: const Text('Photo from gallery'), onTap: () => Navigator.pop(ctx, 'gallery')),
+        if (allowPdf)
+          ListTile(leading: const Icon(Icons.picture_as_pdf_outlined), title: const Text('PDF document'), onTap: () => Navigator.pop(ctx, 'pdf')),
       ]),
     ),
   );
   if (source == null || !context.mounted) return null;
+  if (source == 'pdf') return pickPdf(context, purpose: pdfPurpose);
 
   String? path;
   if (source == 'camera') {
@@ -29,13 +35,30 @@ Future<Map<String, String>?> pickTicketPhoto(BuildContext context) async {
     path = file?.path;
   }
   if (path == null || !context.mounted) return null;
+  return _uploading(context, () => UploadService.uploadPhoto(path!, purpose: photoPurpose), name: 'photo', type: 'image');
+}
 
+/// Old name kept so existing screens still work.
+Future<Map<String, String>?> pickTicketPhoto(BuildContext context) => pickAttachment(context);
+
+/// Lets the person choose a PDF from their phone and uploads it.
+Future<Map<String, String>?> pickPdf(BuildContext context, {String purpose = 'document'}) async {
+  // Returns an empty list (or null on some versions) when the person cancels.
+  final List<PlatformFile> files = (await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['pdf'])) ?? const [];
+  if (files.isEmpty || !context.mounted) return null;
+  final f = files.first;
+  final bytes = await f.readAsBytes();
+  if (!context.mounted) return null;
+  return _uploading(context, () => UploadService.uploadBytes(bytes, filename: f.name, purpose: purpose), name: f.name, type: 'pdf');
+}
+
+Future<Map<String, String>?> _uploading(BuildContext context, Future<String> Function() upload, {required String name, required String type}) async {
   final messenger = ScaffoldMessenger.of(context);
-  messenger.showSnackBar(const SnackBar(content: Text('Uploading photo…'), duration: Duration(seconds: 30)));
+  messenger.showSnackBar(SnackBar(content: Text(type == 'pdf' ? 'Uploading PDF…' : 'Uploading photo…'), duration: const Duration(seconds: 60)));
   try {
-    final url = await UploadService.uploadPhoto(path, purpose: 'ticket');
+    final url = await upload();
     messenger.hideCurrentSnackBar();
-    return {'url': url, 'name': 'photo'};
+    return {'url': url, 'name': name, 'type': type};
   } catch (e) {
     messenger.hideCurrentSnackBar();
     if (context.mounted) showError(context, e);
@@ -43,7 +66,16 @@ Future<Map<String, String>?> pickTicketPhoto(BuildContext context) async {
   }
 }
 
-/// Row of photo thumbnails; tap to view full screen; optional remove button.
+/// Opens a link (or a PDF) in the phone's browser / PDF viewer.
+Future<void> openExternal(BuildContext context, String url) async {
+  final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+  if (!ok && context.mounted) showMessage(context, 'Could not open the link');
+}
+
+bool isPdf(Map<String, dynamic> a) => a['type'] == 'pdf' || (a['url'] as String? ?? '').toLowerCase().endsWith('.pdf');
+
+/// Row of attachments: photo thumbnails and PDF tiles. Tap a photo to view it
+/// full screen, a PDF to open it. Optional remove button.
 class AttachmentStrip extends StatelessWidget {
   const AttachmentStrip({super.key, required this.attachments, this.onRemove, this.size = 72});
   final List<Map<String, dynamic>> attachments;
@@ -53,6 +85,7 @@ class AttachmentStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (attachments.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
     return SizedBox(
       height: size,
       child: ListView.separated(
@@ -60,16 +93,32 @@ class AttachmentStrip extends StatelessWidget {
         itemCount: attachments.length,
         separatorBuilder: (_, __) => const SizedBox(width: 8),
         itemBuilder: (_, i) {
-          final url = attachments[i]['url'] as String;
+          final a = attachments[i];
+          final url = a['url'] as String;
+          final Widget tile = isPdf(a)
+              ? GestureDetector(
+                  onTap: () => openExternal(context, url),
+                  child: Container(
+                    width: size * 1.6,
+                    height: size,
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(color: theme.colorScheme.errorContainer.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(10)),
+                    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      Icon(Icons.picture_as_pdf, color: theme.colorScheme.error, size: size * 0.35),
+                      Text(a['name'] as String? ?? 'PDF', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
+                    ]),
+                  ),
+                )
+              : GestureDetector(
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FullPhoto(url: url))),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.network(url, width: size, height: size, fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(width: size, height: size, color: Colors.black12, child: const Icon(Icons.broken_image_outlined))),
+                  ),
+                );
           return Stack(children: [
-            GestureDetector(
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _FullPhoto(url: url))),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: Image.network(url, width: size, height: size, fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => Container(width: size, height: size, color: Colors.black12, child: const Icon(Icons.broken_image_outlined))),
-              ),
-            ),
+            tile,
             if (onRemove != null)
               Positioned(
                 right: 2,
@@ -86,15 +135,16 @@ class AttachmentStrip extends StatelessWidget {
   }
 }
 
-class _FullPhoto extends StatelessWidget {
-  const _FullPhoto({required this.url});
+class FullPhoto extends StatelessWidget {
+  const FullPhoto({super.key, required this.url, this.actions = const []});
   final String url;
+  final List<Widget> actions;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white),
+      appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, actions: actions),
       body: Center(child: InteractiveViewer(child: Image.network(url))),
     );
   }

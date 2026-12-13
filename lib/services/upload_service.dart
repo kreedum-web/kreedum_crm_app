@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 
 import '../core/api_client.dart';
@@ -15,13 +17,25 @@ class UploadService {
     receiveTimeout: const Duration(seconds: 60),
   ));
 
-  /// [purpose]: 'face' (registration), 'attendance' (check-in/out selfie), 'profile' or 'ticket'.
+  /// [purpose]: 'face' (registration), 'attendance' (check-in/out selfie), 'profile', 'ticket',
+  /// 'library' (admin's image library).
   static Future<String> uploadPhoto(String filePath, {required String purpose}) async {
+    return _upload(await MultipartFile.fromFile(filePath, filename: 'photo.jpg'), purpose);
+  }
+
+  /// PDFs (and other files) from their bytes. [purpose]: 'document' (ticket PDFs) or 'library_doc'.
+  /// Cloudinary's free plan allows up to 10 MB per file.
+  static Future<String> uploadBytes(Uint8List bytes, {required String filename, required String purpose}) async {
+    if (bytes.length > 10 * 1024 * 1024) throw ApiException('File is too big (max 10 MB).');
+    return _upload(MultipartFile.fromBytes(bytes, filename: filename), purpose);
+  }
+
+  static Future<String> _upload(MultipartFile file, String purpose) async {
     final res = await ApiClient.instance.get('/uploads/signature', query: {'purpose': purpose});
     final u = Map<String, dynamic>.from(res['upload'] as Map);
 
     final form = FormData.fromMap({
-      'file': await MultipartFile.fromFile(filePath, filename: 'photo.jpg'),
+      'file': file,
       'api_key': u['apiKey'],
       'timestamp': u['timestamp'].toString(),
       'signature': u['signature'],

@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../core/api_client.dart';
 import '../../core/ticket_ui.dart';
 import '../../state/auth_provider.dart';
+import '../../widgets/select_field.dart';
 import '../../widgets/ui.dart';
 import 'attach_photo.dart';
 
@@ -66,16 +67,15 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
     super.dispose();
   }
 
-  /// Admin picks who the ticket is for. Employees always create for themselves.
+  /// Who the ticket can be for. Admin's tickets start right away; an employee's
+  /// ticket (for themselves or a colleague) waits for admin approval.
   Future<void> _loadPeople() async {
     final me = context.read<AuthProvider>().user!;
-    if (!me.isAdmin) return;
+    _assignee ??= me.id;
     try {
-      final res = await ApiClient.instance.get('/employees', query: {'status': 'active'});
-      setState(() {
-        _people = List<Map<String, dynamic>>.from(res['employees'] as List);
-      });
-    } catch (_) {/* dropdown stays empty; server will default to me */}
+      final res = await ApiClient.instance.get('/people');
+      setState(() => _people = List<Map<String, dynamic>>.from(res['people'] as List));
+    } catch (_) {/* picker stays empty; server defaults to me */}
   }
 
   Future<void> _pickDue() async {
@@ -93,14 +93,14 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
   }
 
   Future<void> _addPhoto() async {
-    final a = await pickTicketPhoto(context);
+    final a = await pickAttachment(context);
     if (a != null) setState(() => _attachments.add(a));
   }
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     final me = context.read<AuthProvider>().user!;
-    if (me.isAdmin && !_isEdit && _assignee == null) {
+    if (!_isEdit && _assignee == null) {
       showMessage(context, 'Choose who this ticket is for');
       return;
     }
@@ -129,7 +129,7 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
           if (_description.text.trim().isNotEmpty) 'description': _description.text.trim(),
           'type': _type,
           'priority': _priority,
-          if (me.isAdmin && _assignee != null) 'assignedTo': _assignee,
+          if (_assignee != null) 'assignedTo': _assignee,
           if (_due != null) 'dueAt': _due!.toUtc().toIso8601String(),
           if (customer.isNotEmpty) 'customer': customer,
           'attachments': _attachments,
@@ -170,10 +170,10 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
             decoration: const InputDecoration(labelText: 'Details (optional)'),
           ),
           gap,
-          DropdownButtonFormField<String>(
-            initialValue: _type,
-            decoration: const InputDecoration(labelText: 'Type'),
-            items: [for (final t in TicketUi.types) DropdownMenuItem(value: t, child: Text(TicketUi.typeLabel(t)))],
+          SelectField<String>(
+            label: 'Type',
+            value: _type,
+            options: [for (final t in TicketUi.types) SelectOption(t, TicketUi.typeLabel(t), icon: TicketUi.typeIcon(t))],
             onChanged: (v) => setState(() => _type = v ?? 'task'),
           ),
           gap,
@@ -185,16 +185,18 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
             showSelectedIcon: false,
             onSelectionChanged: (s) => setState(() => _priority = s.first),
           ),
-          if (me.isAdmin) ...[
+          if (me.isAdmin || !_isEdit) ...[
             gap,
-            DropdownButtonFormField<String>(
-              initialValue: _people.any((p) => p['id'].toString() == _assignee) ? _assignee : null,
-              decoration: const InputDecoration(labelText: 'Assign to *'),
-              items: [
+            SelectField<String>(
+              label: 'Assign to *',
+              value: _people.any((p) => p['id'].toString() == _assignee) ? _assignee : null,
+              hint: _people.isEmpty ? 'Loading…' : 'Choose person',
+              options: [
                 for (final p in _people)
-                  DropdownMenuItem(
-                    value: p['id'].toString(),
-                    child: Text(p['id'].toString() == me.id ? '${p['name']} (me)' : p['name'] as String),
+                  SelectOption(
+                    p['id'].toString(),
+                    p['id'].toString() == me.id ? '${p['name']} (me)' : p['name'] as String,
+                    subtitle: p['department'] as String?,
                   ),
               ],
               onChanged: (v) => setState(() => _assignee = v),
@@ -225,11 +227,22 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
           if (!_isEdit) ...[
             gap,
             Row(children: [
-              Text('Photos', style: theme.textTheme.titleSmall),
+              Text('Photos & PDFs', style: theme.textTheme.titleSmall),
               const Spacer(),
-              TextButton.icon(onPressed: _addPhoto, icon: const Icon(Icons.add_a_photo_outlined), label: const Text('Add photo')),
+              TextButton.icon(onPressed: _addPhoto, icon: const Icon(Icons.attach_file), label: const Text('Attach')),
             ]),
             AttachmentStrip(attachments: _attachments, onRemove: (i) => setState(() => _attachments.removeAt(i))),
+          ],
+          if (!_isEdit && !me.isAdmin) ...[
+            const SizedBox(height: 16),
+            Card(
+              color: theme.colorScheme.tertiaryContainer,
+              child: const ListTile(
+                leading: Icon(Icons.verified_user_outlined),
+                title: Text('Admin will approve this ticket first'),
+                subtitle: Text('Work starts once it is approved. You will get a notification.'),
+              ),
+            ),
           ],
           const SizedBox(height: 24),
           SizedBox(
@@ -238,7 +251,7 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
               onPressed: _saving ? null : _save,
               child: _saving
                   ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
-                  : Text(_isEdit ? 'Save changes' : 'Create ticket'),
+                  : Text(_isEdit ? 'Save changes' : (me.isAdmin ? 'Create ticket' : 'Send for approval')),
             ),
           ),
         ]),

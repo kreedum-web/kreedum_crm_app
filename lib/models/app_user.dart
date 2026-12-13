@@ -12,6 +12,8 @@ class AppUser {
     this.faceStatus = 'none',
     this.facePhotoUrl,
     this.photoUrl,
+    this.govIdLabel,
+    this.govIdMasked,
   });
 
   final String id;
@@ -25,6 +27,8 @@ class AppUser {
   final String faceStatus; // none | pending | approved | rejected
   final String? facePhotoUrl;
   final String? photoUrl; // profile picture (falls back to the face photo on the server)
+  final String? govIdLabel; // e.g. 'Aadhaar'
+  final String? govIdMasked; // e.g. 'XXXX XXXX 1234'
 
   bool get isAdmin => role == 'admin';
 
@@ -49,6 +53,8 @@ class AppUser {
       faceStatus: (face['status'] as String?) ?? 'none',
       facePhotoUrl: face['photoUrl'] as String?,
       photoUrl: j['photoUrl'] as String?,
+      govIdLabel: (j['govId'] as Map?)?['label'] as String?,
+      govIdMasked: (j['govId'] as Map?)?['masked'] as String?,
     );
   }
 }

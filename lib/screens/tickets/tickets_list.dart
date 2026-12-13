@@ -11,9 +11,11 @@ import 'ticket_form_screen.dart';
 /// The Tickets tab (admin and employee), and the list on an employee's profile
 /// when [assignedTo] is set. Employees only ever get their own tickets from the server.
 class TicketsList extends StatefulWidget {
-  const TicketsList({super.key, this.assignedTo, this.assigneeName});
+  const TicketsList({super.key, this.assignedTo, this.assigneeName, this.initialFilter = 'active'});
   final String? assignedTo;
   final String? assigneeName;
+  /// active | approval | review | overdue | completed | all
+  final String initialFilter;
 
   @override
   State<TicketsList> createState() => _TicketsListState();
@@ -21,7 +23,7 @@ class TicketsList extends StatefulWidget {
 
 class _TicketsListState extends State<TicketsList> {
   static const _pageSize = 30;
-  String _filter = 'active'; // active | overdue | done | all
+  late String _filter = widget.initialFilter;
   String _sort = 'recent'; // recent | due
   String _search = '';
   final List<Map<String, dynamic>> _tickets = [];
@@ -54,7 +56,9 @@ class _TicketsListState extends State<TicketsList> {
         'sort': _sort,
         if (_filter == 'active') 'status': 'active',
         if (_filter == 'overdue') 'overdue': 'true',
-        if (_filter == 'done') 'status': 'done,verified',
+        if (_filter == 'approval') 'status': 'pending_approval',
+        if (_filter == 'review') 'status': 'done',
+        if (_filter == 'completed') 'status': 'verified',
         if (_search.isNotEmpty) 'search': _search,
         if (widget.assignedTo != null) 'assignedTo': widget.assignedTo,
       };
@@ -178,7 +182,9 @@ class _TicketsListState extends State<TicketsList> {
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(children: [
-                for (final f in const [('active', 'Active'), ('overdue', 'Overdue'), ('done', 'Done'), ('all', 'All')])
+                for (final f in isAdmin
+                    ? const [('active', 'Active'), ('approval', 'To approve'), ('review', 'To review'), ('overdue', 'Overdue'), ('completed', 'Completed'), ('all', 'All')]
+                    : const [('active', 'Active'), ('approval', 'Waiting approval'), ('review', 'Submitted'), ('overdue', 'Overdue'), ('completed', 'Completed'), ('all', 'All')])
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
                     child: ChoiceChip(

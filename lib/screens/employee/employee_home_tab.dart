@@ -7,6 +7,7 @@ import '../../core/status.dart';
 import '../../services/face_service.dart';
 import '../../state/auth_provider.dart';
 import '../../widgets/ui.dart';
+import '../common/library_screen.dart';
 import '../tickets/tickets_list.dart';
 import 'face_register_screen.dart';
 import 'punch_screen.dart';
@@ -198,6 +199,16 @@ class _EmployeeHomeTabState extends State<EmployeeHomeTab> with WidgetsBindingOb
             ),
           ),
         ],
+        const SizedBox(height: 16),
+        Card(
+          child: ListTile(
+            leading: Icon(Icons.collections_bookmark_outlined, color: theme.colorScheme.primary),
+            title: const Text('Quick links & files'),
+            subtitle: const Text('Payment QR, catalogues, links to share with customers'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LibraryScreen())),
+          ),
+        ),
         const SizedBox(height: 24),
         Text('Rules', style: theme.textTheme.titleSmall),
         const SizedBox(height: 4),

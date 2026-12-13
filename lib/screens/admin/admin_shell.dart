@@ -7,6 +7,8 @@ import '../common/notifications_screen.dart';
 import 'admin_home_tab.dart';
 import 'attendance_settings_screen.dart';
 import 'holidays_screen.dart';
+import 'departments_screen.dart';
+import '../common/library_screen.dart';
 import 'employees_tab.dart';
 
 /// Admin app: 4 tabs at the bottom (Home, Employees, Tickets, Settings).
@@ -73,6 +75,20 @@ class _AdminSettingsTiles extends StatelessWidget {
           subtitle: const Text('Company holidays: nobody is marked absent'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HolidaysScreen())),
+        ),
+        ListTile(
+          leading: const Icon(Icons.apartment_outlined),
+          title: const Text('Departments'),
+          subtitle: const Text('The list shown when adding employees'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DepartmentsScreen())),
+        ),
+        ListTile(
+          leading: const Icon(Icons.collections_bookmark_outlined),
+          title: const Text('Quick links & files'),
+          subtitle: const Text('Links, QR codes, equipment photos, PDFs for staff'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LibraryScreen())),
         ),
       ]),
     );
