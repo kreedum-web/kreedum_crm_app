@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The alarm sound is only referenced by NAME (from the push notification), so
+     tell the release build's resource shrinker not to delete it. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@raw/task_alarm" />

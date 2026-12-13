@@ -67,9 +67,17 @@ Future<Map<String, String>?> _uploading(BuildContext context, Future<String> Fun
 }
 
 /// Opens a link (or a PDF) in the phone's browser / PDF viewer.
+/// (Android 11+ also needs the link type listed under <queries> in AndroidManifest.xml.)
 Future<void> openExternal(BuildContext context, String url) async {
-  final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-  if (!ok && context.mounted) showMessage(context, 'Could not open the link');
+  bool ok;
+  try {
+    ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+  } catch (_) {
+    ok = false;
+  }
+  if (!ok && context.mounted) {
+    showMessage(context, url.startsWith('tel:') ? 'Could not open the dialer' : 'Could not open the link');
+  }
 }
 
 bool isPdf(Map<String, dynamic> a) => a['type'] == 'pdf' || (a['url'] as String? ?? '').toLowerCase().endsWith('.pdf');

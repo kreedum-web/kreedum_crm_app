@@ -10,6 +10,7 @@ import '../../state/auth_provider.dart';
 import '../../widgets/select_field.dart';
 import '../../widgets/ui.dart';
 import '../common/library_screen.dart';
+import '../../services/task_alarm.dart';
 import 'attach_photo.dart';
 import 'ticket_form_screen.dart';
 
@@ -53,6 +54,8 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
         _timeline = List<Map<String, dynamic>>.from(res['timeline'] as List);
         _error = null;
       });
+      // Opened the task: stop the ringing (the reminder comes back until Accept is tapped).
+      if (_ticket!['awaitingAccept'] == true) TaskAlarm.stop();
     } on ApiException catch (e) {
       setState(() => _error = e.message);
     }
@@ -145,6 +148,17 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
       '\n— Kreedum CRM',
     ];
     await SharePlus.instance.share(ShareParams(text: lines.join('\n'), subject: '${t['code']} · ${t['title']}'));
+  }
+
+  Future<void> _accept() async {
+    try {
+      await ApiClient.instance.post('/tickets/$_id/accept');
+      await TaskAlarm.clearFor(_id);
+      if (mounted) showMessage(context, 'Task accepted');
+      _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
   }
 
   Future<void> _approve() async {
@@ -413,7 +427,29 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
     }
 
     final rejection = _timeline.lastWhere((a) => a['kind'] == 'rejected', orElse: () => const {})['text'] as String?;
+    final assigneeId = (t['assignedTo'] as Map?)?['id']?.toString();
+    final awaitingAccept = t['awaitingAccept'] == true;
     return [
+      if (awaitingAccept && assigneeId == myId)
+        card(
+          color: theme.colorScheme.error,
+          icon: Icons.alarm,
+          title: 'New task for you: please accept',
+          subtitle: 'The alarm keeps ringing every few minutes until you accept. '
+              'Accepting tells ${(t['createdBy'] as Map?)?['name'] ?? 'admin'} you have seen it.',
+          actions: [
+            Expanded(
+              child: FilledButton.icon(onPressed: _accept, icon: const Icon(Icons.check), label: const Text('Accept task')),
+            ),
+          ],
+        ),
+      if (awaitingAccept && assigneeId != myId)
+        card(
+          color: theme.colorScheme.tertiary,
+          icon: Icons.hourglass_top,
+          title: 'Not accepted yet by ${(t['assignedTo'] as Map?)?['name'] ?? 'the assignee'}',
+          subtitle: 'Their phone rings every few minutes until they accept.',
+        ),
       if (status == 'pending_approval' && isAdmin)
         card(
           color: TicketUi.statusColor(status),
@@ -581,6 +617,9 @@ class _TimelineItem extends StatelessWidget {
       case 'due':
         headline = to == null ? '$who removed the due date' : '$who set due ${_when(to)}';
         icon = Icons.event_outlined;
+      case 'accepted':
+        headline = '$who accepted the task';
+        icon = Icons.thumb_up_alt_outlined;
       case 'approved':
         headline = '$who approved the ticket';
         icon = Icons.verified_outlined;

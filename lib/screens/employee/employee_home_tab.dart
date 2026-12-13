@@ -176,6 +176,28 @@ class _EmployeeHomeTabState extends State<EmployeeHomeTab> with WidgetsBindingOb
         else if (checkIn != null && checkOut != null)
           const Card(child: ListTile(leading: Icon(Icons.check_circle, color: Colors.green), title: Text("You're done for today"))),
 
+        if (_tickets != null && ((_tickets!['toAccept'] as int?) ?? 0) > 0) ...[
+          const SizedBox(height: 16),
+          Card(
+            color: theme.colorScheme.errorContainer,
+            child: ListTile(
+              leading: Icon(Icons.alarm, color: theme.colorScheme.error),
+              title: Text('${_tickets!['toAccept']} new task${_tickets!['toAccept'] == 1 ? '' : 's'} to accept',
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: const Text('The alarm rings until you accept'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => Scaffold(appBar: AppBar(title: const Text('Tasks to accept')), body: const TicketsList(initialFilter: 'to_accept')),
+                  ),
+                );
+                _load();
+              },
+            ),
+          ),
+        ],
         if (_tickets != null && (_tickets!['active'] as int) > 0) ...[
           const SizedBox(height: 16),
           Card(

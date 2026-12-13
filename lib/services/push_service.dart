@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../core/api_client.dart';
 import 'notification_router.dart';
+import 'task_alarm.dart';
 
 /// Used to show a banner at the bottom of any screen (see main.dart).
 final GlobalKey<ScaffoldMessengerState> messengerKey = GlobalKey<ScaffoldMessengerState>();
@@ -62,6 +63,11 @@ class PushService {
       _incoming.add(message);
       final n = message.notification;
       if (n == null) return;
+      // A task waiting to be accepted: ring and show a popup instead of a small banner.
+      if (message.data['type'] == 'ticket_accept') {
+        _showAcceptAlarm(message);
+        return;
+      }
       messengerKey.currentState?.showSnackBar(SnackBar(
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 5),
@@ -76,6 +82,51 @@ class PushService {
         ),
       ));
     });
+  }
+
+  // Ticket ids whose accept popup is open right now (so repeats don't stack popups).
+  final Set<String> _acceptOpen = {};
+
+  void _showAcceptAlarm(RemoteMessage message) {
+    final ticketId = message.data['ticketId']?.toString();
+    final ctx = navigatorKey.currentContext;
+    if (ticketId == null || ctx == null) return;
+    TaskAlarm.play();
+    if (_acceptOpen.contains(ticketId)) return;
+    _acceptOpen.add(ticketId);
+    showDialog<void>(
+      context: ctx,
+      barrierDismissible: false,
+      builder: (dctx) => AlertDialog(
+        icon: const Icon(Icons.alarm, size: 40),
+        title: Text(message.notification?.title ?? 'New task'),
+        content: Text(message.notification?.body ?? ''),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(dctx);
+              TaskAlarm.stop(); // it rings again in a few minutes until accepted
+              openFromNotificationData(message.data);
+            },
+            child: const Text('View'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              try {
+                await ApiClient.instance.post('/tickets/$ticketId/accept');
+                await TaskAlarm.clearFor(ticketId);
+                if (dctx.mounted) Navigator.pop(dctx);
+                messengerKey.currentState?.showSnackBar(const SnackBar(content: Text('Task accepted')));
+                _incoming.add(message); // screens listening refresh
+              } catch (e) {
+                messengerKey.currentState?.showSnackBar(SnackBar(content: Text(e is ApiException ? e.message : 'Could not accept, try again')));
+              }
+            },
+            child: const Text('Accept'),
+          ),
+        ],
+      ),
+    ).whenComplete(() => _acceptOpen.remove(ticketId));
   }
 
   /// Call on logout, so this phone stops receiving this person's notifications.

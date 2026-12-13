@@ -34,6 +34,11 @@ class _AttendanceSettingsScreenState extends State<AttendanceSettingsScreen> {
   int _retentionDays = 30;
   String _checkInReminder = '12:00';
   String _checkOutReminder = '20:30';
+  bool _acceptAlarm = true;
+  int _acceptEvery = 2;
+  String _acceptFrom = '09:00';
+  String _acceptUntil = '21:00';
+  int _acceptEscalate = 30;
 
   @override
   void initState() {
@@ -64,6 +69,11 @@ class _AttendanceSettingsScreenState extends State<AttendanceSettingsScreen> {
         _checkInReminder = s['checkInReminderAt'] as String? ?? '12:00';
         _checkOutReminder = s['checkOutReminderAt'] as String? ?? '20:30';
         _retentionDays = (s['selfieRetentionDays'] as num?)?.toInt() ?? 30;
+        _acceptAlarm = s['acceptAlarmEnabled'] as bool? ?? true;
+        _acceptEvery = (s['acceptAlarmEveryMinutes'] as num?)?.toInt() ?? 2;
+        _acceptFrom = s['acceptAlarmFrom'] as String? ?? '09:00';
+        _acceptUntil = s['acceptAlarmUntil'] as String? ?? '21:00';
+        _acceptEscalate = (s['acceptEscalateAfterMinutes'] as num?)?.toInt() ?? 30;
         _error = null;
       });
     } on ApiException catch (e) {
@@ -116,6 +126,11 @@ class _AttendanceSettingsScreenState extends State<AttendanceSettingsScreen> {
         'checkInReminderAt': _checkInReminder,
         'checkOutReminderAt': _checkOutReminder,
         'selfieRetentionDays': _retentionDays,
+        'acceptAlarmEnabled': _acceptAlarm,
+        'acceptAlarmEveryMinutes': _acceptEvery,
+        'acceptAlarmFrom': _acceptFrom,
+        'acceptAlarmUntil': _acceptUntil,
+        'acceptEscalateAfterMinutes': _acceptEscalate,
       });
       if (!mounted) return;
       showMessage(context, 'Settings saved');
@@ -228,6 +243,53 @@ class _AttendanceSettingsScreenState extends State<AttendanceSettingsScreen> {
               _timeTile('Check-in reminder', _checkInReminder, 'To anyone not checked in yet', (v) => _checkInReminder = v),
               _timeTile('Check-out reminder', _checkOutReminder, 'To anyone who forgot to check out', (v) => _checkOutReminder = v),
             ],
+          ]),
+        ),
+        const SizedBox(height: 16),
+
+        Text('New task alarm', style: theme.textTheme.titleSmall),
+        Card(
+          child: Column(children: [
+            SwitchListTile(
+              title: const Text('Ring until the task is accepted'),
+              subtitle: const Text('When you give someone a task, their phone rings again and again until they tap Accept'),
+              value: _acceptAlarm,
+              onChanged: (v) => setState(() => _acceptAlarm = v),
+            ),
+            if (_acceptAlarm) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: SelectField<int>(
+                  label: 'Ring again every',
+                  value: [1, 2, 3, 5, 10, 15].contains(_acceptEvery) ? _acceptEvery : 2,
+                  options: const [
+                    SelectOption(1, '1 minute'),
+                    SelectOption(2, '2 minutes (recommended)'),
+                    SelectOption(3, '3 minutes'),
+                    SelectOption(5, '5 minutes'),
+                    SelectOption(10, '10 minutes'),
+                    SelectOption(15, '15 minutes'),
+                  ],
+                  onChanged: (v) => setState(() => _acceptEvery = v ?? 2),
+                ),
+              ),
+              _timeTile('Ring from', _acceptFrom, 'No alarms before this time', (v) => _acceptFrom = v),
+              _timeTile('Ring until', _acceptUntil, 'No alarms after this time (continues next morning)', (v) => _acceptUntil = v),
+            ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: SelectField<int>(
+                label: 'Tell admin if not accepted within',
+                value: [15, 30, 60, 120].contains(_acceptEscalate) ? _acceptEscalate : 30,
+                options: const [
+                  SelectOption(15, '15 minutes'),
+                  SelectOption(30, '30 minutes'),
+                  SelectOption(60, '1 hour'),
+                  SelectOption(120, '2 hours'),
+                ],
+                onChanged: (v) => setState(() => _acceptEscalate = v ?? 30),
+              ),
+            ),
           ]),
         ),
         const SizedBox(height: 16),

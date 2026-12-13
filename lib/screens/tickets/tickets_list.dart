@@ -57,6 +57,7 @@ class _TicketsListState extends State<TicketsList> {
         if (_filter == 'active') 'status': 'active',
         if (_filter == 'overdue') 'overdue': 'true',
         if (_filter == 'approval') 'status': 'pending_approval',
+        if (_filter == 'to_accept') 'status': 'to_accept',
         if (_filter == 'review') 'status': 'done',
         if (_filter == 'completed') 'status': 'verified',
         if (_search.isNotEmpty) 'search': _search,
@@ -183,8 +184,8 @@ class _TicketsListState extends State<TicketsList> {
               scrollDirection: Axis.horizontal,
               child: Row(children: [
                 for (final f in isAdmin
-                    ? const [('active', 'Active'), ('approval', 'To approve'), ('review', 'To review'), ('overdue', 'Overdue'), ('completed', 'Completed'), ('all', 'All')]
-                    : const [('active', 'Active'), ('approval', 'Waiting approval'), ('review', 'Submitted'), ('overdue', 'Overdue'), ('completed', 'Completed'), ('all', 'All')])
+                    ? const [('active', 'Active'), ('to_accept', 'Not accepted'), ('approval', 'To approve'), ('review', 'To review'), ('overdue', 'Overdue'), ('completed', 'Completed'), ('all', 'All')]
+                    : const [('active', 'Active'), ('to_accept', 'To accept'), ('approval', 'Waiting approval'), ('review', 'Submitted'), ('overdue', 'Overdue'), ('completed', 'Completed'), ('all', 'All')])
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
                     child: ChoiceChip(
