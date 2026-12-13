@@ -1,0 +1,499 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/api_client.dart';
+import '../../core/ticket_ui.dart';
+import '../../state/auth_provider.dart';
+import '../../widgets/ui.dart';
+import 'attach_photo.dart';
+import 'ticket_form_screen.dart';
+
+/// One ticket: details, actions (status, follow-up), the full timeline, and a
+/// comment box at the bottom. GET /api/tickets/:id
+class TicketDetailScreen extends StatefulWidget {
+  const TicketDetailScreen({super.key, required this.ticketId});
+  final String ticketId;
+
+  @override
+  State<TicketDetailScreen> createState() => _TicketDetailScreenState();
+}
+
+class _TicketDetailScreenState extends State<TicketDetailScreen> {
+  Map<String, dynamic>? _ticket;
+  List<Map<String, dynamic>> _timeline = [];
+  String? _error;
+  final _comment = TextEditingController();
+  final List<Map<String, dynamic>> _commentPhotos = [];
+  bool _sending = false;
+
+  String get _id => widget.ticketId;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _comment.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final res = await ApiClient.instance.get('/tickets/$_id');
+      setState(() {
+        _ticket = Map<String, dynamic>.from(res['ticket'] as Map);
+        _timeline = List<Map<String, dynamic>>.from(res['timeline'] as List);
+        _error = null;
+      });
+    } on ApiException catch (e) {
+      setState(() => _error = e.message);
+    }
+  }
+
+  // ---- actions -------------------------------------------------------------
+
+  Future<void> _sendComment() async {
+    final text = _comment.text.trim();
+    if (text.isEmpty && _commentPhotos.isEmpty) return;
+    setState(() => _sending = true);
+    try {
+      await ApiClient.instance.post('/tickets/$_id/comments', {
+        'text': text.isEmpty ? '(photo)' : text,
+        'attachments': _commentPhotos,
+      });
+      _comment.clear();
+      _commentPhotos.clear();
+      if (mounted) FocusScope.of(context).unfocus();
+      await _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _changeStatus() async {
+    final isAdmin = context.read<AuthProvider>().user!.isAdmin;
+    final options = TicketUi.nextStatuses(_ticket!['status'] as String, isAdmin: isAdmin);
+    final changed = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _StatusSheet(ticketId: _id, options: options, isLead: _ticket!['type'] == 'lead'),
+    );
+    if (changed == true) _load();
+  }
+
+  Future<void> _setFollowUp() async {
+    final now = DateTime.now();
+    final date = await showDatePicker(context: context, initialDate: now, firstDate: now, lastDate: DateTime(now.year + 1));
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(now.add(const Duration(hours: 1))));
+    if (time == null || !mounted) return;
+    final at = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    if (at.isBefore(DateTime.now())) {
+      showMessage(context, 'Choose a time in the future');
+      return;
+    }
+    final note = await askText(context,
+        title: 'Follow-up note', label: 'What to do then (optional)', hint: 'e.g. Call customer for payment', required: false, confirmText: 'Set');
+    if (note == null) return;
+    try {
+      await ApiClient.instance.put('/tickets/$_id/follow-up', {'at': at.toUtc().toIso8601String(), if (note.isNotEmpty) 'note': note});
+      if (mounted) showMessage(context, "Follow-up set. You'll get a reminder.");
+      _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _clearFollowUp() async {
+    try {
+      await ApiClient.instance.delete('/tickets/$_id/follow-up');
+      _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _edit() async {
+    final saved = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => TicketFormScreen(existing: _ticket)));
+    if (saved != null) _load();
+  }
+
+  // ---- UI --------------------------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    final me = context.watch<AuthProvider>().user!;
+    if (_ticket == null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: _error == null ? const Center(child: CircularProgressIndicator()) : RetryView(message: _error!, onRetry: _load),
+      );
+    }
+    final t = _ticket!;
+    final theme = Theme.of(context);
+    final status = t['status'] as String;
+    final active = TicketUi.active.contains(status);
+    final overdue = t['isOverdue'] == true;
+    final customer = (t['customer'] as Map?) ?? {};
+    final canChange = TicketUi.nextStatuses(status, isAdmin: me.isAdmin).isNotEmpty;
+    final attachments = List<Map<String, dynamic>>.from((t['attachments'] as List?) ?? []);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(t['code'] as String? ?? 'Ticket'),
+        actions: [if (me.isAdmin) IconButton(tooltip: 'Edit', icon: const Icon(Icons.edit_outlined), onPressed: _edit)],
+      ),
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 24), children: [
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            Pill(TicketUi.statusLabel(status), color: TicketUi.statusColor(status)),
+            Pill(TicketUi.priorityLabel(t['priority'] as String?), color: TicketUi.priorityColor(t['priority'] as String?)),
+            Pill(TicketUi.typeLabel(t['type'] as String?), color: theme.colorScheme.outline),
+            if (t['outcome'] != null) Pill(t['outcome'] == 'won' ? 'Won' : 'Lost', color: t['outcome'] == 'won' ? Colors.green : theme.colorScheme.error),
+          ]),
+          const SizedBox(height: 10),
+          Text(t['title'] as String, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
+          if ((t['description'] as String?)?.isNotEmpty == true) ...[
+            const SizedBox(height: 6),
+            SelectableText(t['description'] as String),
+          ],
+          const SizedBox(height: 12),
+          Card(
+            child: Column(children: [
+              _Info(icon: Icons.person_outline, label: 'Assigned to', value: (t['assignedTo'] as Map?)?['name'] as String? ?? '—'),
+              _Info(icon: Icons.edit_note, label: 'Created by', value: '${(t['createdBy'] as Map?)?['name'] ?? '—'} · ${_date(t['createdAt'] as String?)}'),
+              if (t['dueAt'] != null)
+                _Info(
+                  icon: Icons.event_outlined,
+                  label: overdue ? 'Overdue' : 'Due',
+                  value: DateFormat('EEE, d MMM, h:mm a').format(DateTime.parse(t['dueAt'] as String).toLocal()),
+                  danger: overdue,
+                ),
+              if (customer['name'] != null || customer['phone'] != null)
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.storefront_outlined),
+                  title: Text('Customer: ${[customer['name'], customer['phone']].whereType<String>().join(' · ')}'),
+                  trailing: customer['phone'] != null
+                      ? IconButton(
+                          tooltip: 'Copy number',
+                          icon: const Icon(Icons.copy, size: 18),
+                          onPressed: () {
+                            Clipboard.setData(ClipboardData(text: customer['phone'] as String));
+                            showMessage(context, 'Number copied');
+                          },
+                        )
+                      : null,
+                ),
+              if (t['followUpAt'] != null && active)
+                ListTile(
+                  dense: true,
+                  leading: Icon(Icons.notifications_active_outlined, color: theme.colorScheme.tertiary),
+                  title: Text('Follow-up ${DateFormat('EEE, d MMM, h:mm a').format(DateTime.parse(t['followUpAt'] as String).toLocal())}'),
+                  subtitle: t['followUpNote'] != null ? Text(t['followUpNote'] as String) : null,
+                  trailing: IconButton(tooltip: 'Clear', icon: const Icon(Icons.close, size: 18), onPressed: _clearFollowUp),
+                ),
+            ]),
+          ),
+          if (attachments.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            AttachmentStrip(attachments: attachments),
+          ],
+          const SizedBox(height: 12),
+          Row(children: [
+            if (canChange)
+              Expanded(
+                child: FilledButton.icon(onPressed: _changeStatus, icon: const Icon(Icons.swap_horiz), label: const Text('Update status')),
+              ),
+            if (canChange && active) const SizedBox(width: 8),
+            if (active)
+              Expanded(
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(0, 50)),
+                  onPressed: _setFollowUp,
+                  icon: const Icon(Icons.alarm_add_outlined),
+                  label: Text(t['followUpAt'] != null ? 'Change follow-up' : 'Set follow-up'),
+                ),
+              ),
+          ]),
+          const SizedBox(height: 20),
+          Text('Timeline', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          for (final a in _timeline) _TimelineItem(activity: a, isMe: (a['by'] as Map?)?['id']?.toString() == me.id),
+        ]),
+      ),
+      // Comment box, stays above the keyboard.
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+          child: Material(
+            elevation: 6,
+            color: theme.colorScheme.surface,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                if (_commentPhotos.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: AttachmentStrip(attachments: _commentPhotos, size: 52, onRemove: (i) => setState(() => _commentPhotos.removeAt(i))),
+                  ),
+                Row(children: [
+                  IconButton(
+                    tooltip: 'Add photo',
+                    icon: const Icon(Icons.add_a_photo_outlined),
+                    onPressed: () async {
+                      final p = await pickTicketPhoto(context);
+                      if (p != null) setState(() => _commentPhotos.add(p));
+                    },
+                  ),
+                  Expanded(
+                    child: TextField(
+                      controller: _comment,
+                      minLines: 1,
+                      maxLines: 4,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: const InputDecoration(hintText: 'Write a comment…', isDense: true),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Send',
+                    icon: _sending
+                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                        : Icon(Icons.send, color: theme.colorScheme.primary),
+                    onPressed: _sending ? null : _sendComment,
+                  ),
+                ]),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _date(String? iso) => iso == null ? '' : DateFormat('d MMM').format(DateTime.parse(iso).toLocal());
+}
+
+class _Info extends StatelessWidget {
+  const _Info({required this.icon, required this.label, required this.value, this.danger = false});
+  final IconData icon;
+  final String label;
+  final String value;
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = danger ? Theme.of(context).colorScheme.error : null;
+    return ListTile(
+      dense: true,
+      leading: Icon(icon, color: color),
+      title: Text(value, style: TextStyle(color: color, fontWeight: danger ? FontWeight.w600 : FontWeight.w500)),
+      subtitle: Text(label),
+    );
+  }
+}
+
+/// One line of the timeline: who did what, when.
+class _TimelineItem extends StatelessWidget {
+  const _TimelineItem({required this.activity, required this.isMe});
+  final Map<String, dynamic> activity;
+  final bool isMe;
+
+  String _when(String? iso) => iso == null ? '' : DateFormat('d MMM, h:mm a').format(DateTime.parse(iso).toLocal());
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final a = activity;
+    final kind = a['kind'] as String?;
+    final who = isMe ? 'You' : ((a['by'] as Map?)?['name'] as String? ?? 'Someone');
+    final text = a['text'] as String?;
+    final from = a['from'] as String?;
+    final to = a['to'] as String?;
+    final photos = List<Map<String, dynamic>>.from((a['attachments'] as List?) ?? []);
+
+    String headline;
+    IconData icon;
+    switch (kind) {
+      case 'created':
+        headline = '$who created this${to != null ? ' for $to' : ''}';
+        icon = Icons.add_circle_outline;
+      case 'comment':
+        headline = who;
+        icon = Icons.chat_bubble_outline;
+      case 'status':
+        headline = '$who: ${TicketUi.statusLabel(from)} → ${TicketUi.statusLabel(to)}';
+        icon = Icons.swap_horiz;
+      case 'assigned':
+        headline = '$who reassigned it from ${from ?? '—'} to ${to ?? '—'}';
+        icon = Icons.person_outline;
+      case 'priority':
+        headline = '$who changed priority: ${TicketUi.priorityLabel(from)} → ${TicketUi.priorityLabel(to)}';
+        icon = Icons.flag_outlined;
+      case 'due':
+        headline = to == null ? '$who removed the due date' : '$who set due ${_when(to)}';
+        icon = Icons.event_outlined;
+      case 'follow_up':
+        headline = to == 'cleared' ? '$who cleared the follow-up' : '$who set a follow-up for ${_when(to)}';
+        icon = Icons.alarm_outlined;
+      default:
+        headline = '$who ${text ?? 'edited the ticket'}';
+        icon = Icons.edit_outlined;
+    }
+    // For "created" the text is the description (already shown above); for "edited" it's in the headline.
+    final body = (kind == 'created' || kind == 'edited') ? null : text;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        CircleAvatar(radius: 14, backgroundColor: theme.colorScheme.primaryContainer, child: Icon(icon, size: 16, color: theme.colorScheme.primary)),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(headline, style: const TextStyle(fontWeight: FontWeight.w600)),
+            if (body != null && body.isNotEmpty && body != '(photo)')
+              Container(
+                margin: const EdgeInsets.only(top: 4),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(10)),
+                child: SelectableText(body),
+              ),
+            if (photos.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: AttachmentStrip(attachments: photos, size: 64)),
+            const SizedBox(height: 2),
+            Text(_when(a['at'] as String?), style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline)),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+/// Bottom sheet: pick the new status, add a note / photo (needed for Done),
+/// and the outcome for leads.
+class _StatusSheet extends StatefulWidget {
+  const _StatusSheet({required this.ticketId, required this.options, required this.isLead});
+  final String ticketId;
+  final List<String> options;
+  final bool isLead;
+
+  @override
+  State<_StatusSheet> createState() => _StatusSheetState();
+}
+
+class _StatusSheetState extends State<_StatusSheet> {
+  String? _status;
+  String? _outcome;
+  final _note = TextEditingController();
+  final List<Map<String, dynamic>> _photos = [];
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    String? problem;
+    if (_status == null) {
+      problem = 'Choose the new status';
+    } else if (_status == 'done' && _note.text.trim().isEmpty && _photos.isEmpty) {
+      problem = 'Add a note or a photo showing the work is done';
+    } else if (_status == 'done' && widget.isLead && _outcome == null) {
+      problem = 'Did we win or lose this lead?';
+    }
+    if (problem != null) {
+      setState(() => _error = problem);
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await ApiClient.instance.post('/tickets/${widget.ticketId}/status', {
+        'status': _status,
+        if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
+        if (_outcome != null && _status == 'done') 'outcome': _outcome,
+        'attachments': _photos,
+      });
+      if (mounted) Navigator.pop(context, true);
+    } on ApiException catch (e) {
+      setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
+      child: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Update status', style: theme.textTheme.titleLarge),
+          const SizedBox(height: 12),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final s in widget.options)
+              ChoiceChip(
+                label: Text(s == 'open' && widget.options.length == 1 ? 'Reopen' : TicketUi.statusLabel(s)),
+                selected: _status == s,
+                onSelected: (_) => setState(() => _status = s),
+              ),
+          ]),
+          if (_status == 'done' && widget.isLead) ...[
+            const SizedBox(height: 12),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'won', label: Text('Won'), icon: Icon(Icons.emoji_events_outlined)),
+                ButtonSegment(value: 'lost', label: Text('Lost'), icon: Icon(Icons.close)),
+              ],
+              emptySelectionAllowed: true,
+              selected: _outcome == null ? <String>{} : {_outcome!},
+              onSelectionChanged: (s) => setState(() => _outcome = s.isEmpty ? null : s.first),
+            ),
+          ],
+          const SizedBox(height: 12),
+          TextField(
+            controller: _note,
+            maxLines: 3,
+            minLines: 1,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(labelText: _status == 'done' ? 'What was done? (or add a photo)' : 'Note (optional)'),
+          ),
+          const SizedBox(height: 8),
+          Row(children: [
+            TextButton.icon(
+              onPressed: () async {
+                final p = await pickTicketPhoto(context);
+                if (p != null) setState(() => _photos.add(p));
+              },
+              icon: const Icon(Icons.add_a_photo_outlined),
+              label: const Text('Add photo'),
+            ),
+          ]),
+          AttachmentStrip(attachments: _photos, size: 56, onRemove: (i) => setState(() => _photos.removeAt(i))),
+          if (_error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!, style: TextStyle(color: theme.colorScheme.error))),
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: _saving ? null : _save,
+            child: _saving
+                ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                : const Text('Save'),
+          ),
+        ]),
+      ),
+    );
+  }
+}

@@ -7,6 +7,7 @@ import '../../core/status.dart';
 import '../../services/face_service.dart';
 import '../../state/auth_provider.dart';
 import '../../widgets/ui.dart';
+import '../tickets/tickets_list.dart';
 import 'face_register_screen.dart';
 import 'punch_screen.dart';
 
@@ -21,6 +22,7 @@ class EmployeeHomeTab extends StatefulWidget {
 
 class _EmployeeHomeTabState extends State<EmployeeHomeTab> with WidgetsBindingObserver {
   Map<String, dynamic>? _data;
+  Map<String, dynamic>? _tickets; // ticket counts for the "My work" card
   String? _error;
 
   @override
@@ -52,6 +54,9 @@ class _EmployeeHomeTabState extends State<EmployeeHomeTab> with WidgetsBindingOb
         _error = null;
       });
       if (res['faceStatus'] == 'approved') FaceService.instance.warmUp(); // faster check-in later
+      ApiClient.instance.get('/tickets/summary').then((t) {
+        if (mounted) setState(() => _tickets = Map<String, dynamic>.from(t['summary'] as Map));
+      }).catchError((_) {});
       if (res['faceStatus'] != auth.user?.faceStatus) auth.refreshMe(); // keep Me tab in sync
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -170,6 +175,29 @@ class _EmployeeHomeTabState extends State<EmployeeHomeTab> with WidgetsBindingOb
         else if (checkIn != null && checkOut != null)
           const Card(child: ListTile(leading: Icon(Icons.check_circle, color: Colors.green), title: Text("You're done for today"))),
 
+        if (_tickets != null && (_tickets!['active'] as int) > 0) ...[
+          const SizedBox(height: 16),
+          Card(
+            child: ListTile(
+              leading: Icon(Icons.confirmation_number_outlined,
+                  color: (_tickets!['overdue'] as int) > 0 ? theme.colorScheme.error : theme.colorScheme.primary),
+              title: Text('${_tickets!['active']} open ticket${_tickets!['active'] == 1 ? '' : 's'}'),
+              subtitle: Text([
+                if ((_tickets!['overdue'] as int) > 0) '${_tickets!['overdue']} overdue',
+                if ((_tickets!['dueToday'] as int) > 0) '${_tickets!['dueToday']} due today',
+                if ((_tickets!['followUpsDue'] as int) > 0) '${_tickets!['followUpsDue']} follow-ups due',
+              ].join(' · ').ifEmptyThen('Tap to see your work')),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: const Text('My tickets')), body: const TicketsList())),
+                );
+                _load();
+              },
+            ),
+          ),
+        ],
         const SizedBox(height: 24),
         Text('Rules', style: theme.textTheme.titleSmall),
         const SizedBox(height: 4),
@@ -194,4 +222,8 @@ class _Time extends StatelessWidget {
       Text(value ?? '--:--', style: theme.textTheme.titleLarge),
     ]);
   }
+}
+
+extension on String {
+  String ifEmptyThen(String fallback) => isEmpty ? fallback : this;
 }

@@ -1,0 +1,96 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+/// Labels, colours and rules for tickets, in one place.
+class TicketUi {
+  static const types = ['task', 'lead', 'complaint', 'order_followup', 'other'];
+  static const priorities = ['low', 'medium', 'high', 'urgent'];
+  static const active = ['open', 'in_progress', 'waiting'];
+
+  static String typeLabel(String? t) => switch (t) {
+        'lead' => 'Lead',
+        'complaint' => 'Complaint',
+        'order_followup' => 'Order follow-up',
+        'other' => 'Other',
+        _ => 'Task',
+      };
+
+  static IconData typeIcon(String? t) => switch (t) {
+        'lead' => Icons.person_search_outlined,
+        'complaint' => Icons.report_problem_outlined,
+        'order_followup' => Icons.local_shipping_outlined,
+        'other' => Icons.label_outline,
+        _ => Icons.task_alt,
+      };
+
+  static String statusLabel(String? s) => switch (s) {
+        'open' => 'Open',
+        'in_progress' => 'In progress',
+        'waiting' => 'Waiting',
+        'done' => 'Done',
+        'verified' => 'Verified',
+        'cancelled' => 'Cancelled',
+        _ => '—',
+      };
+
+  static Color statusColor(String? s) => switch (s) {
+        'open' => const Color(0xFF2C62E0),
+        'in_progress' => const Color(0xFFE59A1C),
+        'waiting' => const Color(0xFF8E6CD8),
+        'done' => const Color(0xFF3B8D2F),
+        'verified' => const Color(0xFF1F6B3A),
+        _ => const Color(0xFF888780),
+      };
+
+  static String priorityLabel(String? p) => switch (p) {
+        'low' => 'Low',
+        'high' => 'High',
+        'urgent' => 'Urgent',
+        _ => 'Medium',
+      };
+
+  static Color priorityColor(String? p) => switch (p) {
+        'low' => const Color(0xFF888780),
+        'high' => const Color(0xFFE5741C),
+        'urgent' => const Color(0xFFD64545),
+        _ => const Color(0xFF2C62E0),
+      };
+
+  /// Statuses this person may move the ticket to from [current].
+  /// Mirrors the backend rules (the server still checks everything).
+  static List<String> nextStatuses(String current, {required bool isAdmin}) {
+    if (!isAdmin) {
+      if (!active.contains(current)) return const []; // closed: only admin can reopen
+      return ['open', 'in_progress', 'waiting', 'done'].where((s) => s != current).toList();
+    }
+    return switch (current) {
+      'done' => ['verified', 'in_progress', 'cancelled'],
+      'verified' || 'cancelled' => ['open'],
+      _ => ['open', 'in_progress', 'waiting', 'done', 'cancelled'].where((s) => s != current).toList(),
+    };
+  }
+
+  /// "Due 12 Dec, 6:00 pm" / "Overdue since 10 Dec"
+  static String dueText(String? iso, {bool overdue = false}) {
+    if (iso == null) return 'No due date';
+    final d = DateTime.parse(iso).toLocal();
+    final f = DateFormat('d MMM, h:mm a').format(d);
+    return overdue ? 'Overdue since $f' : 'Due $f';
+  }
+}
+
+/// Small coloured label, e.g. a status or priority.
+class Pill extends StatelessWidget {
+  const Pill(this.text, {super.key, required this.color});
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(6)),
+      child: Text(text, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600)),
+    );
+  }
+}

@@ -44,6 +44,7 @@ dependencies:
   camera: ^0.12.2
   face_detection_tflite: ^7.0.0
   geolocator: ^14.2.0
+  image_picker: ^1.2.4
 
 dev_dependencies:
   flutter_test:

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../widgets/coming_soon.dart';
+import '../tickets/tickets_list.dart';
 import '../common/account_tab.dart';
 import '../../widgets/app_logo.dart';
 import '../common/notifications_screen.dart';
@@ -25,7 +25,7 @@ class _EmployeeShellState extends State<EmployeeShell> {
     final pages = <Widget>[
       const EmployeeHomeTab(),
       const EmployeeAttendanceTab(),
-      const ComingSoon(icon: Icons.confirmation_number_outlined, title: 'Tickets', note: 'Coming soon.'),
+      const TicketsList(),
       const AccountTab(),
     ];
 

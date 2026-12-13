@@ -1,0 +1,248 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/api_client.dart';
+import '../../core/ticket_ui.dart';
+import '../../state/auth_provider.dart';
+import '../../widgets/ui.dart';
+import 'attach_photo.dart';
+
+/// Create a ticket (anyone) or edit one (admin, pass [existing]).
+/// When creating, pops the new ticket's id; when editing, pops 'saved'.
+class TicketFormScreen extends StatefulWidget {
+  const TicketFormScreen({super.key, this.existing, this.presetAssigneeId});
+  final Map<String, dynamic>? existing;
+  final String? presetAssigneeId; // e.g. opened from an employee's profile
+
+  @override
+  State<TicketFormScreen> createState() => _TicketFormScreenState();
+}
+
+class _TicketFormScreenState extends State<TicketFormScreen> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _title;
+  late final TextEditingController _description;
+  late final TextEditingController _customerName;
+  late final TextEditingController _customerPhone;
+  String _type = 'task';
+  String _priority = 'medium';
+  String? _assignee;
+  DateTime? _due;
+  final List<Map<String, dynamic>> _attachments = [];
+  List<Map<String, dynamic>> _people = [];
+  bool _saving = false;
+
+  bool get _isEdit => widget.existing != null;
+
+  bool get _dueChanged {
+    final orig = widget.existing?['dueAt'] as String?;
+    final origDate = orig == null ? null : DateTime.parse(orig).toLocal();
+    if (origDate == null || _due == null) return origDate != _due;
+    return origDate.difference(_due!).inMinutes.abs() >= 1;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing ?? {};
+    final customer = (e['customer'] as Map?) ?? {};
+    _title = TextEditingController(text: e['title'] as String? ?? '');
+    _description = TextEditingController(text: e['description'] as String? ?? '');
+    _customerName = TextEditingController(text: customer['name'] as String? ?? '');
+    _customerPhone = TextEditingController(text: customer['phone'] as String? ?? '');
+    _type = e['type'] as String? ?? 'task';
+    _priority = e['priority'] as String? ?? 'medium';
+    _assignee = (e['assignedTo'] as Map?)?['id']?.toString() ?? widget.presetAssigneeId;
+    _due = e['dueAt'] != null ? DateTime.parse(e['dueAt'] as String).toLocal() : null;
+    _loadPeople();
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_title, _description, _customerName, _customerPhone]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  /// Admin picks who the ticket is for. Employees always create for themselves.
+  Future<void> _loadPeople() async {
+    final me = context.read<AuthProvider>().user!;
+    if (!me.isAdmin) return;
+    try {
+      final res = await ApiClient.instance.get('/employees', query: {'status': 'active'});
+      setState(() {
+        _people = List<Map<String, dynamic>>.from(res['employees'] as List);
+      });
+    } catch (_) {/* dropdown stays empty; server will default to me */}
+  }
+
+  Future<void> _pickDue() async {
+    final now = DateTime.now();
+    final date = await showDatePicker(
+      context: context,
+      initialDate: _due ?? now,
+      firstDate: DateTime(now.year - 1),
+      lastDate: DateTime(now.year + 2),
+    );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(context: context, initialTime: _due != null ? TimeOfDay.fromDateTime(_due!) : const TimeOfDay(hour: 18, minute: 0));
+    if (time == null) return;
+    setState(() => _due = DateTime(date.year, date.month, date.day, time.hour, time.minute));
+  }
+
+  Future<void> _addPhoto() async {
+    final a = await pickTicketPhoto(context);
+    if (a != null) setState(() => _attachments.add(a));
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    final me = context.read<AuthProvider>().user!;
+    if (me.isAdmin && !_isEdit && _assignee == null) {
+      showMessage(context, 'Choose who this ticket is for');
+      return;
+    }
+    setState(() => _saving = true);
+
+    final customer = {
+      if (_customerName.text.trim().isNotEmpty) 'name': _customerName.text.trim(),
+      if (_customerPhone.text.trim().isNotEmpty) 'phone': _customerPhone.text.trim(),
+    };
+    try {
+      if (_isEdit) {
+        await ApiClient.instance.patch('/tickets/${widget.existing!['id']}', {
+          'title': _title.text.trim(),
+          'description': _description.text.trim(),
+          'type': _type,
+          'priority': _priority,
+          if (_assignee != null) 'assignedTo': _assignee,
+          // Only send the due date if it changed (null clears it).
+          if (_dueChanged) 'dueAt': _due?.toUtc().toIso8601String(),
+          if (customer.isNotEmpty) 'customer': customer,
+        });
+        if (mounted) Navigator.pop(context, 'saved');
+      } else {
+        final res = await ApiClient.instance.post('/tickets', {
+          'title': _title.text.trim(),
+          if (_description.text.trim().isNotEmpty) 'description': _description.text.trim(),
+          'type': _type,
+          'priority': _priority,
+          if (me.isAdmin && _assignee != null) 'assignedTo': _assignee,
+          if (_due != null) 'dueAt': _due!.toUtc().toIso8601String(),
+          if (customer.isNotEmpty) 'customer': customer,
+          'attachments': _attachments,
+        });
+        if (mounted) Navigator.pop(context, (res['ticket'] as Map)['id'].toString());
+      }
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final me = context.watch<AuthProvider>().user!;
+    final theme = Theme.of(context);
+    const gap = SizedBox(height: 14);
+    final showCustomer = _type != 'task' || _customerName.text.isNotEmpty || _customerPhone.text.isNotEmpty;
+
+    return Scaffold(
+      appBar: AppBar(title: Text(_isEdit ? 'Edit ticket' : 'New ticket')),
+      body: Form(
+        key: _formKey,
+        child: ListView(padding: const EdgeInsets.all(16), children: [
+          TextFormField(
+            controller: _title,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(labelText: 'What needs to be done? *'),
+            validator: (v) => (v ?? '').trim().length < 3 ? 'Write a short title' : null,
+          ),
+          gap,
+          TextFormField(
+            controller: _description,
+            maxLines: 4,
+            minLines: 2,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(labelText: 'Details (optional)'),
+          ),
+          gap,
+          DropdownButtonFormField<String>(
+            initialValue: _type,
+            decoration: const InputDecoration(labelText: 'Type'),
+            items: [for (final t in TicketUi.types) DropdownMenuItem(value: t, child: Text(TicketUi.typeLabel(t)))],
+            onChanged: (v) => setState(() => _type = v ?? 'task'),
+          ),
+          gap,
+          Text('Priority', style: theme.textTheme.bodySmall),
+          const SizedBox(height: 4),
+          SegmentedButton<String>(
+            segments: [for (final p in TicketUi.priorities) ButtonSegment(value: p, label: Text(TicketUi.priorityLabel(p)))],
+            selected: {_priority},
+            showSelectedIcon: false,
+            onSelectionChanged: (s) => setState(() => _priority = s.first),
+          ),
+          if (me.isAdmin) ...[
+            gap,
+            DropdownButtonFormField<String>(
+              initialValue: _people.any((p) => p['id'].toString() == _assignee) ? _assignee : null,
+              decoration: const InputDecoration(labelText: 'Assign to *'),
+              items: [
+                for (final p in _people)
+                  DropdownMenuItem(
+                    value: p['id'].toString(),
+                    child: Text(p['id'].toString() == me.id ? '${p['name']} (me)' : p['name'] as String),
+                  ),
+              ],
+              onChanged: (v) => setState(() => _assignee = v),
+            ),
+          ],
+          gap,
+          InkWell(
+            onTap: _pickDue,
+            borderRadius: BorderRadius.circular(12),
+            child: InputDecorator(
+              decoration: InputDecoration(
+                labelText: 'Due date',
+                suffixIcon: _due == null
+                    ? const Icon(Icons.event_outlined)
+                    : IconButton(icon: const Icon(Icons.clear), onPressed: () => setState(() => _due = null)),
+              ),
+              child: Text(_due == null ? 'No due date' : DateFormat('EEE, d MMM yyyy · h:mm a').format(_due!)),
+            ),
+          ),
+          if (showCustomer) ...[
+            gap,
+            Text('Customer', style: theme.textTheme.titleSmall),
+            const SizedBox(height: 6),
+            TextFormField(controller: _customerName, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Customer name')),
+            const SizedBox(height: 10),
+            TextFormField(controller: _customerPhone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Customer phone')),
+          ],
+          if (!_isEdit) ...[
+            gap,
+            Row(children: [
+              Text('Photos', style: theme.textTheme.titleSmall),
+              const Spacer(),
+              TextButton.icon(onPressed: _addPhoto, icon: const Icon(Icons.add_a_photo_outlined), label: const Text('Add photo')),
+            ]),
+            AttachmentStrip(attachments: _attachments, onRemove: (i) => setState(() => _attachments.removeAt(i))),
+          ],
+          const SizedBox(height: 24),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: _saving ? null : _save,
+              child: _saving
+                  ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                  : Text(_isEdit ? 'Save changes' : 'Create ticket'),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}

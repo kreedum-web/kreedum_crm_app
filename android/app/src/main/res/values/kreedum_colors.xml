@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App icon background and notification accent (Kreedum blue #2C62E0) -->
+    <color name="ic_launcher_background">#FFFFFF</color>
+    <color name="kreedum_blue">#2C62E0</color>
+</resources>

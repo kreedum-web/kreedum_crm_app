@@ -8,6 +8,7 @@ import '../../models/app_user.dart';
 import '../../state/auth_provider.dart';
 import '../../widgets/ui.dart';
 import '../common/attendance_calendar_view.dart';
+import '../tickets/tickets_list.dart';
 import 'employee_form_screen.dart';
 
 /// Admin: everything about one person. Data from GET /api/employees/:id/overview.
@@ -282,6 +283,24 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen> {
 
             // Tickets
             _Section(title: 'Tickets', children: [
+              ListTile(
+                leading: const Icon(Icons.confirmation_number_outlined),
+                title: const Text('Open their tickets'),
+                subtitle: const Text('See, update or assign new work'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => Scaffold(
+                        appBar: AppBar(title: Text('${emp['name']} · tickets')),
+                        body: TicketsList(assignedTo: _id, assigneeName: emp['name'] as String),
+                      ),
+                    ),
+                  );
+                  _load();
+                },
+              ),
               ListTile(dense: true, title: const Text('Active'), trailing: Text('${tickets['active']}')),
               ListTile(
                 dense: true,

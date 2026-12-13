@@ -8,6 +8,7 @@ import 'core/theme.dart';
 import 'screens/admin/admin_shell.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/employee/employee_shell.dart';
+import 'services/notification_router.dart';
 import 'services/push_service.dart';
 import 'state/auth_provider.dart';
 
@@ -37,6 +38,7 @@ class KreedumCrmApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       scaffoldMessengerKey: messengerKey,
+      navigatorKey: navigatorKey,
       home: const _Root(),
     );
   }

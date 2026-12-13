@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/api_client.dart';
+import '../../services/notification_router.dart';
 import '../../services/push_service.dart';
 
 /// Bell icon with a red badge for unread notifications. Put it in any AppBar.
@@ -98,7 +99,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       ApiClient.instance.post('/notifications/${n['id']}/read');
       setState(() => n['read'] = true);
     }
-    // Opening the related screen (ticket, leave...) comes when those screens exist.
+    openFromNotificationData({...Map<String, dynamic>.from((n['data'] as Map?) ?? {}), 'type': n['type']});
   }
 
   IconData _icon(String type) {

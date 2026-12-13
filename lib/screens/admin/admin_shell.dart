@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../widgets/coming_soon.dart';
+import '../tickets/tickets_list.dart';
 import '../common/account_tab.dart';
 import '../../widgets/app_logo.dart';
 import '../common/notifications_screen.dart';
@@ -27,7 +27,7 @@ class _AdminShellState extends State<AdminShell> {
     const pages = <Widget>[
       AdminHomeTab(),
       EmployeesTab(),
-      ComingSoon(icon: Icons.confirmation_number_outlined, title: 'Tickets', note: 'Coming soon.'),
+      TicketsList(),
       AccountTab(extra: [_AdminSettingsTiles()]),
     ];
 
