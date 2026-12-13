@@ -280,8 +280,8 @@ class TicketCard extends StatelessWidget {
             ]),
             const SizedBox(height: 6),
             Text(t['title'] as String? ?? '', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-            if (customer != null && (customer['name'] != null || customer['phone'] != null))
-              Text([customer['name'], customer['phone']].whereType<String>().join(' · '), style: theme.textTheme.bodySmall),
+            if (customer != null && [customer['name'], customer['phone']].any((v) => v is String && v.isNotEmpty))
+              Text([customer['name'], customer['phone']].whereType<String>().where((v) => v.isNotEmpty).join(' · '), style: theme.textTheme.bodySmall),
             const SizedBox(height: 6),
             Row(children: [
               if (t['dueAt'] != null && TicketUi.active.contains(status))

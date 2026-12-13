@@ -104,7 +104,9 @@ class _PendingRequestsScreenState extends State<PendingRequestsScreen> {
                 child: ListTile(
                   leading: PersonAvatar(name: e['name'] as String, photoUrl: (e['face'] as Map?)?['photoUrl'] as String?, radius: 26) /* face photo to approve */,
                   title: Text(e['name'] as String),
-                  subtitle: const Text('Tap to see the photo and approve'),
+                  subtitle: Text(e['govIdPhoto'] != null
+                      ? 'With ${(e['govIdPhoto'] as Map)['label']} photo · tap to check and approve'
+                      : 'No ID photo · tap to check and decide'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => _openProfile(e['id'].toString()),
                 ),

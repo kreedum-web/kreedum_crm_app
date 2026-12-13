@@ -6,10 +6,9 @@ import '../../core/api_client.dart';
 import '../../core/status.dart';
 import '../../models/app_user.dart';
 import '../../state/auth_provider.dart';
-import '../../core/gov_id.dart';
-import '../../widgets/select_field.dart';
 import '../../widgets/ui.dart';
 import '../common/attendance_calendar_view.dart';
+import '../common/gov_id_photo.dart';
 import '../tickets/tickets_list.dart';
 import 'employee_form_screen.dart';
 
@@ -128,36 +127,6 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen> {
     await _run(() => ApiClient.instance.post('/employees/$_id/face/reject', {if (reason.isNotEmpty) 'reason': reason}));
   }
 
-  // ---- Government ID -------------------------------------------------------
-
-  Future<void> _revealGovId() async {
-    try {
-      final res = await ApiClient.instance.get('/employees/$_id/gov-id');
-      final g = res['govId'] as Map;
-      if (!mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(g['label'] as String),
-          content: SelectableText(g['number'] as String, style: const TextStyle(fontSize: 22, letterSpacing: 1.5)),
-          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
-        ),
-      );
-    } catch (e) {
-      if (mounted) showError(context, e);
-    }
-  }
-
-  Future<void> _addGovId() async {
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => _GovIdSheet(employeeId: _id),
-    );
-    if (saved == true) _load();
-  }
-
   Future<void> _decideWeeklyOff(bool approve) =>
       _run(() => ApiClient.instance.post('/employees/$_id/weekly-off/${approve ? 'approve' : 'reject'}'));
 
@@ -242,7 +211,13 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen> {
             const SizedBox(height: 16),
 
             // Things waiting for the admin's decision
-            if (face['status'] == 'pending') _FaceApprovalCard(photoUrl: face['photoUrl'] as String?, onApprove: _approveFace, onReject: _rejectFace),
+            if (face['status'] == 'pending')
+              _FaceApprovalCard(
+                photoUrl: face['photoUrl'] as String?,
+                idTile: GovIdPhotoTile(employeeId: _id, name: emp['name'] as String, govIdPhoto: emp['govIdPhoto'] as Map?, onAdded: _load, dense: false),
+                onApprove: _approveFace,
+                onReject: _rejectFace,
+              ),
             if (weeklyOff['requestedDay'] != null)
               Card(
                 color: theme.colorScheme.tertiaryContainer,
@@ -359,20 +334,12 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen> {
             // Details
             _Section(title: 'Details', children: [
               ListTile(dense: true, leading: const Icon(Icons.phone_outlined), title: Text(emp['phone'] as String)),
-              if (emp['govId'] != null)
+              GovIdPhotoTile(employeeId: _id, name: emp['name'] as String, govIdPhoto: emp['govIdPhoto'] as Map?, onAdded: _load),
+              if (emp['govId'] != null) // ID number saved by the older version of the app
                 ListTile(
                   dense: true,
-                  leading: const Icon(Icons.badge_outlined),
+                  leading: const Icon(Icons.pin_outlined),
                   title: Text('${(emp['govId'] as Map)['label']}: ${(emp['govId'] as Map)['masked']}'),
-                  subtitle: const Text('Cannot be changed'),
-                  trailing: TextButton(onPressed: _revealGovId, child: const Text('Show')),
-                )
-              else
-                ListTile(
-                  dense: true,
-                  leading: Icon(Icons.badge_outlined, color: theme.colorScheme.error),
-                  title: const Text('No government ID saved'),
-                  trailing: TextButton(onPressed: _addGovId, child: const Text('Add')),
                 ),
               if (emp['email'] != null) ListTile(dense: true, leading: const Icon(Icons.email_outlined), title: Text(emp['email'] as String)),
               ListTile(
@@ -406,93 +373,10 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen> {
       };
 }
 
-/// For people added before government IDs were required: add it once.
-class _GovIdSheet extends StatefulWidget {
-  const _GovIdSheet({required this.employeeId});
-  final String employeeId;
-
-  @override
-  State<_GovIdSheet> createState() => _GovIdSheetState();
-}
-
-class _GovIdSheetState extends State<_GovIdSheet> {
-  final _formKey = GlobalKey<FormState>();
-  final _number = TextEditingController();
-  String _type = 'aadhaar';
-  bool _saving = false;
-  String? _error;
-
-  GovIdType get _t => GovIdType.byValue(_type)!;
-
-  @override
-  void dispose() {
-    _number.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
-    final n = GovIdType.normalize(_number.text);
-    if (!await confirm(context, title: 'Save ${_t.label}?', message: '$n\n\nThis can NOT be changed later. Please check it is correct.', confirmText: 'Yes, save')) {
-      return;
-    }
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-    try {
-      await ApiClient.instance.post('/employees/${widget.employeeId}/gov-id', {'type': _type, 'number': n});
-      if (mounted) Navigator.pop(context, true);
-    } on ApiException catch (e) {
-      setState(() => _error = e.message);
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
-      child: Form(
-        key: _formKey,
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('Add government ID', style: theme.textTheme.titleLarge),
-          const SizedBox(height: 4),
-          const Text('Saved securely. It can never be changed after saving.'),
-          const SizedBox(height: 14),
-          SelectField<String>(
-            label: 'ID type',
-            value: _type,
-            options: [for (final t in GovIdType.all) SelectOption(t.value, t.label)],
-            onChanged: (v) => setState(() => _type = v ?? 'aadhaar'),
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: _number,
-            keyboardType: _t.numeric ? TextInputType.number : TextInputType.text,
-            textCapitalization: TextCapitalization.characters,
-            decoration: InputDecoration(labelText: '${_t.label} number', helperText: _t.hint),
-            validator: (v) => _t.check(v ?? ''),
-          ),
-          if (_error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!, style: TextStyle(color: theme.colorScheme.error))),
-          const SizedBox(height: 16),
-          FilledButton(
-            onPressed: _saving ? null : _save,
-            child: _saving
-                ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
-                : const Text('Save'),
-          ),
-        ]),
-      ),
-    );
-  }
-}
-
 class _FaceApprovalCard extends StatelessWidget {
-  const _FaceApprovalCard({required this.photoUrl, required this.onApprove, required this.onReject});
+  const _FaceApprovalCard({required this.photoUrl, required this.idTile, required this.onApprove, required this.onReject});
   final String? photoUrl;
+  final Widget idTile; // government ID photo: View, or "No ID photo" + Add
   final VoidCallback onApprove;
   final VoidCallback onReject;
 
@@ -506,7 +390,8 @@ class _FaceApprovalCard extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Face registration waiting for approval', style: theme.textTheme.titleSmall),
           const SizedBox(height: 4),
-          const Text('Check that this is really them before approving.'),
+          const Text('Check that this is really them, and their government ID photo, before approving. '
+              'If the ID photo is missing, it is your choice to approve or reject.'),
           const SizedBox(height: 10),
           if (photoUrl != null)
             ClipRRect(
@@ -514,6 +399,8 @@ class _FaceApprovalCard extends StatelessWidget {
               child: Image.network(photoUrl!, height: 220, width: double.infinity, fit: BoxFit.cover,
                   errorBuilder: (_, __, ___) => const SizedBox(height: 80, child: Center(child: Text('Photo could not load')))),
             ),
+          const SizedBox(height: 8),
+          Card(margin: EdgeInsets.zero, child: idTile),
           const SizedBox(height: 10),
           Row(children: [
             OutlinedButton(onPressed: onReject, child: const Text('Reject')),

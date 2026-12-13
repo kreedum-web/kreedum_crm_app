@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/api_client.dart';
-import '../../core/gov_id.dart';
 import '../../models/app_user.dart';
 import '../../widgets/select_field.dart';
 import '../../widgets/ui.dart';
@@ -11,8 +10,8 @@ import '../../widgets/ui.dart';
 /// Add a new employee, or edit one (pass [existing]).
 /// Pops `true` when saved, so the previous screen knows to reload.
 ///
-/// The government ID is entered only when ADDING someone. It can never be
-/// changed afterwards (not even by the admin), so the edit screen doesn't show it.
+/// No government ID here: the employee photographs their ID card during face
+/// registration (or admin adds it from their profile).
 class EmployeeFormScreen extends StatefulWidget {
   const EmployeeFormScreen({super.key, this.existing});
 
@@ -29,17 +28,14 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
   late final TextEditingController _phone;
   late final TextEditingController _email;
   final _password = TextEditingController();
-  final _govIdNumber = TextEditingController();
   String? _department;
   List<String> _departments = [];
   int? _weeklyOff;
   DateTime? _joinedOn;
   String _role = 'employee';
-  String _govIdType = 'aadhaar';
   bool _saving = false;
 
   bool get _isEdit => widget.existing != null;
-  GovIdType get _idType => GovIdType.byValue(_govIdType)!;
 
   @override
   void initState() {
@@ -57,7 +53,7 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
 
   @override
   void dispose() {
-    for (final c in [_name, _phone, _email, _password, _govIdNumber]) {
+    for (final c in [_name, _phone, _email, _password]) {
       c.dispose();
     }
     super.dispose();
@@ -87,14 +83,6 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
-    if (!_isEdit && _role == 'employee') {
-      final ok = await confirm(context,
-          title: 'Save government ID?',
-          message: '${_idType.label}: ${GovIdType.normalize(_govIdNumber.text)}\n\n'
-              'This can NOT be changed later by anyone. Please check it is correct.',
-          confirmText: 'Yes, save');
-      if (!ok) return;
-    }
     setState(() => _saving = true);
 
     // Only send fields that have a value (the backend rejects empty email etc.).
@@ -108,10 +96,6 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
       // Date only, sent as midday UTC so it can never slip to the previous day.
       if (_joinedOn != null) 'joinedOn': DateTime.utc(_joinedOn!.year, _joinedOn!.month, _joinedOn!.day, 12).toIso8601String(),
       if (!_isEdit) 'password': _password.text,
-      if (!_isEdit && _govIdNumber.text.trim().isNotEmpty) ...{
-        'govIdType': _govIdType,
-        'govIdNumber': GovIdType.normalize(_govIdNumber.text),
-      },
     };
 
     try {
@@ -158,7 +142,6 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
   Widget build(BuildContext context) {
     const gap = SizedBox(height: 14);
     final theme = Theme.of(context);
-    final needsGovId = !_isEdit && _role == 'employee';
     return Scaffold(
       appBar: AppBar(title: Text(_isEdit ? 'Edit employee' : 'Add employee')),
       body: Form(
@@ -237,30 +220,10 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
               ],
               onChanged: (v) => setState(() => _role = v ?? 'employee'),
             ),
-            if (needsGovId) ...[
-              const SizedBox(height: 22),
-              Text('Government ID', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
-              const SizedBox(height: 4),
-              Text('Required. Saved securely and can never be changed later.', style: theme.textTheme.bodySmall),
+            if (!_isEdit && _role == 'employee') ...[
               const SizedBox(height: 10),
-              SelectField<String>(
-                label: 'ID type *',
-                value: _govIdType,
-                options: [for (final t in GovIdType.all) SelectOption(t.value, t.label)],
-                onChanged: (v) => setState(() {
-                  _govIdType = v ?? 'aadhaar';
-                  _formKey.currentState?.validate();
-                }),
-              ),
-              gap,
-              TextFormField(
-                controller: _govIdNumber,
-                keyboardType: _idType.numeric ? TextInputType.number : TextInputType.text,
-                textCapitalization: TextCapitalization.characters,
-                inputFormatters: [LengthLimitingTextInputFormatter(24)],
-                decoration: InputDecoration(labelText: '${_idType.label} number *', helperText: _idType.hint),
-                validator: (v) => _idType.check(v ?? ''),
-              ),
+              Text('Their government ID photo is taken in the app when they register their face. You approve both together.',
+                  style: theme.textTheme.bodySmall),
             ],
             gap,
             TextFormField(controller: _email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email (optional)')),

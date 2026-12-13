@@ -136,16 +136,26 @@ class AttachmentStrip extends StatelessWidget {
 }
 
 class FullPhoto extends StatelessWidget {
-  const FullPhoto({super.key, required this.url, this.actions = const []});
+  const FullPhoto({super.key, required this.url, this.actions = const [], this.title});
   final String url;
   final List<Widget> actions;
+  final String? title;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, actions: actions),
-      body: Center(child: InteractiveViewer(child: Image.network(url))),
+      appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, actions: actions, title: title == null ? null : Text(title!)),
+      body: Center(
+        child: InteractiveViewer(
+          maxScale: 6,
+          child: Image.network(
+            url,
+            loadingBuilder: (_, child, p) => p == null ? child : const CircularProgressIndicator(color: Colors.white),
+            errorBuilder: (_, __, ___) => const Text('Photo could not load', style: TextStyle(color: Colors.white)),
+          ),
+        ),
+      ),
     );
   }
 }

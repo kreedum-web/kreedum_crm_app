@@ -14,6 +14,7 @@ class AppUser {
     this.photoUrl,
     this.govIdLabel,
     this.govIdMasked,
+    this.govIdPhotoLabel,
   });
 
   final String id;
@@ -28,7 +29,10 @@ class AppUser {
   final String? facePhotoUrl;
   final String? photoUrl; // profile picture (falls back to the face photo on the server)
   final String? govIdLabel; // e.g. 'Aadhaar'
-  final String? govIdMasked; // e.g. 'XXXX XXXX 1234'
+  final String? govIdMasked; // e.g. 'XXXX XXXX 1234' (older version only)
+  final String? govIdPhotoLabel; // e.g. 'Aadhaar' when their ID photo is saved
+
+  bool get hasGovIdPhoto => govIdPhotoLabel != null;
 
   bool get isAdmin => role == 'admin';
 
@@ -55,6 +59,7 @@ class AppUser {
       photoUrl: j['photoUrl'] as String?,
       govIdLabel: (j['govId'] as Map?)?['label'] as String?,
       govIdMasked: (j['govId'] as Map?)?['masked'] as String?,
+      govIdPhotoLabel: (j['govIdPhoto'] as Map?)?['label'] as String?,
     );
   }
 }

@@ -2,13 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/api_client.dart';
+import '../../core/gov_id.dart';
+import '../../widgets/ui.dart';
 import '../../services/face_service.dart';
 import '../../services/upload_service.dart';
 import '../../state/auth_provider.dart';
+import '../common/gov_id_photo.dart';
 import 'face_capture_screen.dart';
 
-/// One-time face registration: 3 selfies → 3 face fingerprints → sent to the
-/// backend with one photo for the admin to check and approve.
+/// One-time face registration: 3 selfies → 3 face fingerprints → then a photo
+/// of their government ID card → all sent to the backend for the admin to check
+/// and approve. The ID photo can be skipped; the admin decides what to do.
+/// If an ID photo is already saved (e.g. registering again after a rejection),
+/// that step is not shown: the ID photo is kept permanently.
 class FaceRegisterScreen extends StatefulWidget {
   const FaceRegisterScreen({super.key});
 
@@ -16,12 +22,14 @@ class FaceRegisterScreen extends StatefulWidget {
   State<FaceRegisterScreen> createState() => _FaceRegisterScreenState();
 }
 
-enum _Stage { intro, working, done, failed }
+enum _Stage { intro, idPhoto, working, done, failed }
 
 class _FaceRegisterScreenState extends State<FaceRegisterScreen> {
   _Stage _stage = _Stage.intro;
   String _status = '';
   String? _error;
+  List<CapturedPhoto>? _photos; // the 3 selfies, kept while the ID step is shown
+  Map<String, String>? _govId; // {url, idType} once the ID card is uploaded
 
   static final _steps = [
     CaptureStep(instruction: 'Look straight at the camera', validate: lookStraight),
@@ -35,7 +43,24 @@ class _FaceRegisterScreenState extends State<FaceRegisterScreen> {
       MaterialPageRoute(builder: (_) => FaceCaptureScreen(title: 'Register your face', steps: _steps)),
     );
     if (photos == null || !mounted) return; // went back
+    _photos = photos;
+    final hasId = context.read<AuthProvider>().user?.hasGovIdPhoto ?? false;
+    if (hasId || _govId != null) {
+      await _submit();
+    } else {
+      setState(() => _stage = _Stage.idPhoto);
+    }
+  }
 
+  Future<void> _addIdPhoto() async {
+    final picked = await captureGovIdPhoto(context);
+    if (picked == null || !mounted) return;
+    setState(() => _govId = picked);
+  }
+
+  Future<void> _submit() async {
+    final photos = _photos;
+    if (photos == null) return;
     final auth = context.read<AuthProvider>();
     setState(() {
       _stage = _Stage.working;
@@ -52,7 +77,11 @@ class _FaceRegisterScreenState extends State<FaceRegisterScreen> {
       final photoUrl = await UploadService.uploadPhoto(photos.first.path, purpose: 'face');
 
       setState(() => _status = 'Saving…');
-      await ApiClient.instance.post('/me/face', {'embeddings': embeddings, 'photoUrl': photoUrl});
+      await ApiClient.instance.post('/me/face', {
+        'embeddings': embeddings,
+        'photoUrl': photoUrl,
+        if (_govId != null) 'govIdPhoto': _govId,
+      });
       await auth.refreshMe();
       setState(() => _stage = _Stage.done);
     } catch (e) {
@@ -75,7 +104,8 @@ class _FaceRegisterScreenState extends State<FaceRegisterScreen> {
           Text('Register your face', textAlign: TextAlign.center, style: theme.textTheme.headlineSmall),
           const SizedBox(height: 12),
           const Text(
-            'You will take 3 selfies. Your admin checks the photo and approves it. After that you can check in and out with your face.',
+            'You will take 3 selfies, then a photo of your government ID card (Aadhaar, PAN…). '
+            'Your admin checks them and approves. After that you can check in and out with your face.',
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 20),
@@ -84,6 +114,49 @@ class _FaceRegisterScreenState extends State<FaceRegisterScreen> {
           const _Tip(icon: Icons.smartphone, text: 'Hold the phone at eye level, about an arm away'),
           const SizedBox(height: 24),
           FilledButton.icon(onPressed: _start, icon: const Icon(Icons.camera_alt), label: const Text('Start')),
+        ]);
+      case _Stage.idPhoto:
+        body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Icon(Icons.badge_outlined, size: 72, color: theme.colorScheme.primary),
+          const SizedBox(height: 16),
+          Text('Government ID photo', textAlign: TextAlign.center, style: theme.textTheme.headlineSmall),
+          const SizedBox(height: 12),
+          const Text(
+            'Selfies done. Now take a clear photo of your Aadhaar, PAN, Voter ID, Driving licence or Passport.\n\n'
+            'It is kept permanently for office paperwork, only admin can see it, and it cannot be changed later.',
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 20),
+          const _Tip(icon: Icons.crop_free, text: 'Put the card flat on a table'),
+          const _Tip(icon: Icons.wb_sunny_outlined, text: 'Good light, no shine or shadow on the card'),
+          const _Tip(icon: Icons.text_fields, text: 'Name, photo and number must be readable'),
+          const SizedBox(height: 20),
+          if (_govId != null)
+            Card(
+              color: theme.colorScheme.secondaryContainer,
+              child: ListTile(
+                leading: const Icon(Icons.check_circle, color: Colors.green),
+                title: Text('${GovIdType.labelOf(_govId!['idType'])} photo added'),
+                trailing: TextButton(onPressed: _addIdPhoto, child: const Text('Retake')),
+              ),
+            )
+          else
+            FilledButton.icon(onPressed: _addIdPhoto, icon: const Icon(Icons.add_a_photo_outlined), label: const Text('Add ID photo')),
+          const SizedBox(height: 10),
+          if (_govId != null)
+            FilledButton(onPressed: _submit, child: const Text('Send for approval'))
+          else
+            TextButton(
+              onPressed: () async {
+                final skip = await confirm(context,
+                    title: 'Send without ID photo?',
+                    message: 'Your admin will see that the ID photo is missing and may not approve your face until you add it. '
+                        'You can add it later from Account.',
+                    confirmText: 'Send without');
+                if (skip) _submit();
+              },
+              child: const Text("I don't have it right now"),
+            ),
         ]);
       case _Stage.working:
         body = Column(mainAxisSize: MainAxisSize.min, children: [
@@ -107,7 +180,9 @@ class _FaceRegisterScreenState extends State<FaceRegisterScreen> {
           const SizedBox(height: 16),
           Text(_error ?? '', textAlign: TextAlign.center),
           const SizedBox(height: 24),
-          FilledButton(onPressed: _start, child: const Text('Try again')),
+          FilledButton(onPressed: _photos == null ? _start : _submit, child: const Text('Try again')),
+          if (_photos != null)
+            TextButton(onPressed: _start, child: const Text('Retake selfies')),
         ]);
     }
 

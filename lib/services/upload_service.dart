@@ -18,9 +18,10 @@ class UploadService {
   ));
 
   /// [purpose]: 'face' (registration), 'attendance' (check-in/out selfie), 'profile', 'ticket',
-  /// 'library' (admin's image library).
-  static Future<String> uploadPhoto(String filePath, {required String purpose}) async {
-    return _upload(await MultipartFile.fromFile(filePath, filename: 'photo.jpg'), purpose);
+  /// 'library' (admin's image library), 'govid' (government ID card, stored protected).
+  /// [forUserId]: only for 'govid' when an admin uploads for an employee.
+  static Future<String> uploadPhoto(String filePath, {required String purpose, String? forUserId}) async {
+    return _upload(await MultipartFile.fromFile(filePath, filename: 'photo.jpg'), purpose, forUserId: forUserId);
   }
 
   /// PDFs (and other files) from their bytes. [purpose]: 'document' (ticket PDFs) or 'library_doc'.
@@ -30,8 +31,8 @@ class UploadService {
     return _upload(MultipartFile.fromBytes(bytes, filename: filename), purpose);
   }
 
-  static Future<String> _upload(MultipartFile file, String purpose) async {
-    final res = await ApiClient.instance.get('/uploads/signature', query: {'purpose': purpose});
+  static Future<String> _upload(MultipartFile file, String purpose, {String? forUserId}) async {
+    final res = await ApiClient.instance.get('/uploads/signature', query: {'purpose': purpose, if (forUserId != null) 'for': forUserId});
     final u = Map<String, dynamic>.from(res['upload'] as Map);
 
     final form = FormData.fromMap({
@@ -42,6 +43,8 @@ class UploadService {
       'folder': u['folder'],
       // Cloudinary shrinks the photo on arrival; must match what the server signed.
       if (u['transformation'] != null) 'transformation': u['transformation'],
+      // 'authenticated' = stored protected (government ID photos). Also part of the signature.
+      if (u['type'] != null) 'type': u['type'],
     });
 
     try {

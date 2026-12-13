@@ -10,6 +10,7 @@ import '../employee/weekly_off_sheet.dart';
 import 'change_password_screen.dart';
 import 'library_screen.dart';
 import 'profile_photo.dart';
+import 'gov_id_photo.dart';
 
 /// "Me" tab for employees and the account part of the admin's Settings tab:
 /// profile card, test notification, logout.
@@ -82,6 +83,20 @@ class AccountTab extends StatelessWidget {
                       : const Icon(Icons.chevron_right),
                   onTap: () => showWeeklyOffSheet(context),
                 ),
+                if (user.hasGovIdPhoto)
+                  ListTile(
+                    leading: const Icon(Icons.badge_outlined),
+                    title: Text('${user.govIdPhotoLabel} photo saved'),
+                    subtitle: const Text('Kept for office paperwork. Only admin can see it.'),
+                  )
+                else
+                  ListTile(
+                    leading: const Icon(Icons.badge_outlined),
+                    title: const Text('Government ID photo'),
+                    subtitle: const Text('Not added yet. Tap to add (Aadhaar, PAN…)'),
+                    trailing: const Icon(Icons.add_a_photo_outlined),
+                    onTap: () => addMyGovIdPhoto(context),
+                  ),
                 if (user.govIdMasked != null)
                   ListTile(
                     leading: const Icon(Icons.badge_outlined),

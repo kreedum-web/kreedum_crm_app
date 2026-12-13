@@ -137,8 +137,8 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
       'Assigned to: ${(t['assignedTo'] as Map?)?['name'] ?? '—'}',
       'Created by: ${(t['createdBy'] as Map?)?['name'] ?? '—'}',
       if (t['dueAt'] != null) 'Due: ${f.format(DateTime.parse(t['dueAt'] as String).toLocal())}',
-      if (customer['name'] != null || customer['phone'] != null)
-        'Customer: ${[customer['name'], customer['phone']].whereType<String>().join(' · ')}',
+      if (_has(customer['name']) || _has(customer['phone']))
+        'Customer: ${[customer['name'], customer['phone']].where(_has).join(' · ')}',
       if ((t['description'] as String?)?.isNotEmpty == true) '\n${t['description']}',
       if (files.isNotEmpty) '\nAttachments:',
       for (final a in files) '${isPdf(a) ? '📄' : '🖼'} ${a['url']}',
@@ -260,20 +260,31 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
                   value: DateFormat('EEE, d MMM, h:mm a').format(DateTime.parse(t['dueAt'] as String).toLocal()),
                   danger: overdue,
                 ),
-              if (customer['name'] != null || customer['phone'] != null)
+              if (_has(customer['name']) || _has(customer['phone']))
                 ListTile(
                   dense: true,
                   leading: const Icon(Icons.storefront_outlined),
-                  title: Text('Customer: ${[customer['name'], customer['phone']].whereType<String>().join(' · ')}'),
-                  trailing: customer['phone'] != null
-                      ? IconButton(
-                          tooltip: 'Copy number',
-                          icon: const Icon(Icons.copy, size: 18),
-                          onPressed: () {
-                            Clipboard.setData(ClipboardData(text: customer['phone'] as String));
-                            showMessage(context, 'Number copied');
-                          },
-                        )
+                  title: Text(_has(customer['name']) ? customer['name'] as String : 'Customer'),
+                  subtitle: _has(customer['phone']) ? Text(customer['phone'] as String) : null,
+                  onLongPress: _has(customer['phone'])
+                      ? () {
+                          Clipboard.setData(ClipboardData(text: customer['phone'] as String));
+                          showMessage(context, 'Number copied');
+                        }
+                      : null,
+                  trailing: _has(customer['phone'])
+                      ? Row(mainAxisSize: MainAxisSize.min, children: [
+                          IconButton(
+                            tooltip: 'Call',
+                            icon: const Icon(Icons.call_outlined),
+                            onPressed: () => openExternal(context, 'tel:${_digits(customer['phone'] as String)}'),
+                          ),
+                          IconButton(
+                            tooltip: 'WhatsApp',
+                            icon: const Icon(Icons.chat_outlined),
+                            onPressed: () => openExternal(context, 'https://wa.me/${_whatsAppNumber(customer['phone'] as String)}'),
+                          ),
+                        ])
                       : null,
                 ),
               if (t['followUpAt'] != null && active)
@@ -729,4 +740,15 @@ class _StatusSheetState extends State<_StatusSheet> {
       ),
     );
   }
+}
+
+bool _has(Object? v) => v is String && v.trim().isNotEmpty;
+String _digits(String phone) => phone.replaceAll(RegExp(r'[^0-9+]'), '');
+
+/// WhatsApp needs the country code: a 10-digit Indian number gets 91 in front.
+String _whatsAppNumber(String phone) {
+  final d = phone.replaceAll(RegExp(r'\D'), '');
+  if (d.length == 10) return '91$d';
+  if (d.length == 11 && d.startsWith('0')) return '91${d.substring(1)}';
+  return d;
 }

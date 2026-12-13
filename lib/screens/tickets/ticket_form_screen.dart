@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -110,6 +111,9 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
       if (_customerName.text.trim().isNotEmpty) 'name': _customerName.text.trim(),
       if (_customerPhone.text.trim().isNotEmpty) 'phone': _customerPhone.text.trim(),
     };
+    // On edit, send the customer only if it changed ('' clears a field).
+    final old = (widget.existing?['customer'] as Map?) ?? {};
+    final customerChanged = _customerName.text.trim() != (old['name'] ?? '') || _customerPhone.text.trim() != (old['phone'] ?? '');
     try {
       if (_isEdit) {
         await ApiClient.instance.patch('/tickets/${widget.existing!['id']}', {
@@ -120,7 +124,7 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
           if (_assignee != null) 'assignedTo': _assignee,
           // Only send the due date if it changed (null clears it).
           if (_dueChanged) 'dueAt': _due?.toUtc().toIso8601String(),
-          if (customer.isNotEmpty) 'customer': customer,
+          if (customerChanged) 'customer': {'name': _customerName.text.trim(), 'phone': _customerPhone.text.trim()},
         });
         if (mounted) Navigator.pop(context, 'saved');
       } else {
@@ -148,7 +152,6 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
     final me = context.watch<AuthProvider>().user!;
     final theme = Theme.of(context);
     const gap = SizedBox(height: 14);
-    final showCustomer = _type != 'task' || _customerName.text.isNotEmpty || _customerPhone.text.isNotEmpty;
 
     return Scaffold(
       appBar: AppBar(title: Text(_isEdit ? 'Edit ticket' : 'New ticket')),
@@ -216,14 +219,29 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
               child: Text(_due == null ? 'No due date' : DateFormat('EEE, d MMM yyyy · h:mm a').format(_due!)),
             ),
           ),
-          if (showCustomer) ...[
-            gap,
-            Text('Customer', style: theme.textTheme.titleSmall),
-            const SizedBox(height: 6),
-            TextFormField(controller: _customerName, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Customer name')),
-            const SizedBox(height: 10),
-            TextFormField(controller: _customerPhone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Customer phone')),
-          ],
+          // Customer: shown on every ticket type, filling it is optional.
+          gap,
+          Text('Customer (optional)', style: theme.textTheme.titleSmall),
+          const SizedBox(height: 6),
+          TextFormField(
+            controller: _customerName,
+            textCapitalization: TextCapitalization.words,
+            maxLength: 80,
+            decoration: const InputDecoration(labelText: 'Customer name', prefixIcon: Icon(Icons.person_outline), counterText: ''),
+          ),
+          const SizedBox(height: 10),
+          TextFormField(
+            controller: _customerPhone,
+            keyboardType: TextInputType.phone,
+            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9+ -]')), LengthLimitingTextInputFormatter(16)],
+            decoration: const InputDecoration(labelText: 'Customer phone', prefixIcon: Icon(Icons.phone_outlined)),
+            // Empty is fine; if typed, it must look like a phone number.
+            validator: (v) {
+              final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
+              if (digits.isEmpty) return null;
+              return digits.length < 10 || digits.length > 13 ? 'Enter a 10-digit mobile number' : null;
+            },
+          ),
           if (!_isEdit) ...[
             gap,
             Row(children: [
