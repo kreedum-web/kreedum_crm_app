@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../core/api_client.dart';
 import '../../services/notification_router.dart';
 import '../../services/push_service.dart';
+import '../../widgets/ui.dart';
 
 /// Bell icon with a red badge for unread notifications. Put it in any AppBar.
 class NotificationBell extends StatefulWidget {

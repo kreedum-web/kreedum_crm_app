@@ -41,7 +41,10 @@ class KreedumCrmApp extends StatelessWidget {
       scaffoldMessengerKey: messengerKey,
       navigatorKey: navigatorKey,
       // Every list can be pulled down to refresh, even when it's short.
-      scrollBehavior: const MaterialScrollBehavior().copyWith(physics: const AlwaysScrollableScrollPhysics()),
+      // (Clamping = Android's normal scrolling; without it a pulled-down list stays stuck down.)
+      scrollBehavior: const MaterialScrollBehavior().copyWith(
+        physics: const AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics()),
+      ),
       home: const _Root(),
     );
   }
