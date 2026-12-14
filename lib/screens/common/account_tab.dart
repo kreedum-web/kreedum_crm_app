@@ -11,6 +11,7 @@ import 'change_password_screen.dart';
 import 'library_screen.dart';
 import 'profile_photo.dart';
 import 'gov_id_photo.dart';
+import 'qr_codes_screen.dart';
 
 /// "Me" tab for employees and the account part of the admin's Settings tab:
 /// profile card, test notification, logout.
@@ -114,6 +115,13 @@ class AccountTab extends StatelessWidget {
           const SizedBox(height: 12),
           Card(
             child: Column(children: [
+              ListTile(
+                leading: const Icon(Icons.qr_code_2),
+                title: const Text('QR codes'),
+                subtitle: const Text('Payment QR and others, ready to show or share'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const QrCodesScreen())),
+              ),
               if (!user.isAdmin)
                 ListTile(
                   leading: const Icon(Icons.collections_bookmark_outlined),

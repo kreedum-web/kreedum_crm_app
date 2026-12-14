@@ -57,7 +57,7 @@ class PushService {
       final alarm = await TaskAlarm.takeLaunch();
       final launch = await _messaging.getInitialMessage();
       if (alarm != null) {
-        Future.delayed(const Duration(milliseconds: 600), () => _fromAlarm(alarm.$1, alarm.$2));
+        Future.delayed(const Duration(milliseconds: 600), () => _fromAlarm(alarm));
       } else if (launch != null) {
         // Give the home screen a moment to appear first.
         Future.delayed(const Duration(milliseconds: 600), () => openFromNotificationData(launch.data));
@@ -70,6 +70,11 @@ class PushService {
       // Android (TaskAlarmNotifier.kt); also show a popup with Accept.
       if (message.data['type'] == 'ticket_accept') {
         _showAcceptAlarm(message);
+        return;
+      }
+      // Admin rang this phone (also already ringing via Android).
+      if (message.data['type'] == 'ring') {
+        _showRingAlarm(message);
         return;
       }
       final n = message.notification;
@@ -93,9 +98,17 @@ class PushService {
   // Ticket ids whose accept popup is open right now (so repeats don't stack popups).
   final Set<String> _acceptOpen = {};
 
-  // Opened from the alarm notification: accept (if ACCEPT was tapped), then open the task.
-  Future<void> _fromAlarm(String ticketId, bool accept) async {
-    if (accept) {
+  // Opened from an alarm notification.
+  //  - admin's ring: mark it seen (stops it), then open the ticket or show the message
+  //  - accept alarm: accept (if ACCEPT was tapped), then open the task
+  Future<void> _fromAlarm(AlarmLaunch a) async {
+    if (a.ringId != null) {
+      await _ringSeen(a.ringId!, a.ticketId);
+      return;
+    }
+    final ticketId = a.ticketId;
+    if (ticketId == null) return;
+    if (a.accept) {
       try {
         await ApiClient.instance.post('/tickets/$ticketId/accept');
         await TaskAlarm.clearFor(ticketId);
@@ -105,6 +118,58 @@ class PushService {
       }
     }
     openFromNotificationData({'screen': 'ticket', 'ticketId': ticketId});
+  }
+
+  // Marks a ring as seen (tells the admin), stops it, then shows what it was about.
+  Future<void> _ringSeen(String ringId, String? ticketId, {bool showMessage = true}) async {
+    await TaskAlarm.clearRing(ringId);
+    String? message;
+    try {
+      final res = await ApiClient.instance.post('/rings/$ringId/seen');
+      message = (res['ring'] as Map?)?['message'] as String?;
+    } catch (_) {/* still stop the sound */}
+    final ctx = navigatorKey.currentContext;
+    if (ticketId != null) {
+      openFromNotificationData({'screen': 'ticket', 'ticketId': ticketId});
+    } else if (showMessage && ctx != null && (message ?? '').isNotEmpty) {
+      showDialog<void>(
+        context: ctx,
+        builder: (dctx) => AlertDialog(
+          icon: const Icon(Icons.notifications_active, size: 36),
+          title: const Text('Message from admin'),
+          content: Text(message!),
+          actions: [FilledButton(onPressed: () => Navigator.pop(dctx), child: const Text('OK'))],
+        ),
+      );
+    }
+  }
+
+  final Set<String> _ringOpen = {};
+
+  void _showRingAlarm(RemoteMessage message) {
+    final ringId = message.data['ringId']?.toString();
+    final ticketId = message.data['ticketId']?.toString();
+    final ctx = navigatorKey.currentContext;
+    if (ringId == null || ctx == null || _ringOpen.contains(ringId)) return;
+    _ringOpen.add(ringId);
+    showDialog<void>(
+      context: ctx,
+      barrierDismissible: false,
+      builder: (dctx) => AlertDialog(
+        icon: const Icon(Icons.notifications_active, size: 40),
+        title: Text(message.data['title']?.toString() ?? 'Admin is calling you'),
+        content: Text(message.data['body']?.toString() ?? ''),
+        actions: [
+          FilledButton(
+            onPressed: () {
+              Navigator.pop(dctx);
+              _ringSeen(ringId, ticketId, showMessage: false);
+            },
+            child: Text(ticketId != null ? 'OK, open ticket' : 'OK, seen'),
+          ),
+        ],
+      ),
+    ).whenComplete(() => _ringOpen.remove(ringId));
   }
 
   void _showAcceptAlarm(RemoteMessage message) {

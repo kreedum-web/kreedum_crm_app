@@ -1,26 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../services/categories.dart';
+
 /// Labels, colours and rules for tickets, in one place.
 class TicketUi {
-  static const types = ['task', 'lead', 'complaint', 'order_followup', 'other'];
   static const priorities = ['low', 'medium', 'high', 'urgent'];
   static const active = ['open', 'in_progress', 'waiting'];
 
-  static String typeLabel(String? t) => switch (t) {
-        'lead' => 'Lead',
-        'complaint' => 'Complaint',
-        'order_followup' => 'Order follow-up',
-        'other' => 'Other',
-        _ => 'Task',
-      };
+  /// Ticket types are an admin-made list (Settings → Ticket types).
+  static String typeLabel(String? t) => Categories.nameOf(Categories.ticketTypes, t ?? 'task');
 
   static IconData typeIcon(String? t) => switch (t) {
         'lead' => Icons.person_search_outlined,
         'complaint' => Icons.report_problem_outlined,
         'order_followup' => Icons.local_shipping_outlined,
-        'other' => Icons.label_outline,
-        _ => Icons.task_alt,
+        'task' || null => Icons.task_alt,
+        _ => Icons.label_outline,
       };
 
   static String statusLabel(String? s) => switch (s) {

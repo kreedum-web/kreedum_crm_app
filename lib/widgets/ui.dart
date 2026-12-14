@@ -126,6 +126,27 @@ class PersonAvatar extends StatelessWidget {
 }
 
 /// Error text with a retry button, for screens whose first load failed.
+/// Makes any content (an empty message, an error) pull-down-to-refresh,
+/// even when it doesn't fill the screen.
+class PullToRefresh extends StatelessWidget {
+  const PullToRefresh({super.key, required this.onRefresh, required this.child});
+  final Future<void> Function() onRefresh;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return RefreshIndicator(
+      onRefresh: onRefresh,
+      child: LayoutBuilder(
+        builder: (context, box) => SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: ConstrainedBox(constraints: BoxConstraints(minHeight: box.maxHeight), child: Center(child: child)),
+        ),
+      ),
+    );
+  }
+}
+
 class RetryView extends StatelessWidget {
   const RetryView({super.key, required this.message, required this.onRetry});
   final String message;

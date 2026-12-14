@@ -11,6 +11,7 @@ import 'screens/employee/employee_shell.dart';
 import 'services/notification_router.dart';
 import 'services/push_service.dart';
 import 'state/auth_provider.dart';
+import 'screens/employee/night_lock_screen.dart';
 
 Future<void> main() async {
   // Needed before using plugins (Firebase, secure storage) in main().
@@ -39,6 +40,8 @@ class KreedumCrmApp extends StatelessWidget {
       theme: AppTheme.light(),
       scaffoldMessengerKey: messengerKey,
       navigatorKey: navigatorKey,
+      // Every list can be pulled down to refresh, even when it's short.
+      scrollBehavior: const MaterialScrollBehavior().copyWith(physics: const AlwaysScrollableScrollPhysics()),
       home: const _Root(),
     );
   }
@@ -46,8 +49,32 @@ class KreedumCrmApp extends StatelessWidget {
 
 /// Picks the first screen: loading, login, admin app or employee app.
 /// It rebuilds automatically on login/logout because it watches AuthProvider.
-class _Root extends StatelessWidget {
+class _Root extends StatefulWidget {
   const _Root();
+
+  @override
+  State<_Root> createState() => _RootState();
+}
+
+class _RootState extends State<_Root> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // Back in the app: re-check my profile and the night lock.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final auth = context.read<AuthProvider>();
+    if (state == AppLifecycleState.resumed && auth.status == AuthStatus.loggedIn) auth.refreshMe();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -55,7 +82,9 @@ class _Root extends StatelessWidget {
     return switch (auth.status) {
       AuthStatus.checking => const Scaffold(body: Center(child: CircularProgressIndicator())),
       AuthStatus.loggedOut => const LoginScreen(),
-      AuthStatus.loggedIn => auth.user!.isAdmin ? const AdminShell() : const EmployeeShell(),
+      AuthStatus.loggedIn when auth.user!.isAdmin => const AdminShell(),
+      AuthStatus.loggedIn when auth.locked => const NightLockScreen(),
+      AuthStatus.loggedIn => const EmployeeShell(),
     };
   }
 }

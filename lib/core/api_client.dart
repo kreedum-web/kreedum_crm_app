@@ -43,6 +43,9 @@ class ApiClient {
   /// Set by AuthProvider. Called on 401 (and 403 "blocked") from the server.
   void Function(String message)? onSessionExpired;
 
+  /// Set by AuthProvider. Called when the server says the app is night-locked (423).
+  void Function(Map<String, dynamic> lock)? onNightLock;
+
   Future<Map<String, dynamic>> get(String path, {Map<String, dynamic>? query}) =>
       _send(() => _dio.get(path, queryParameters: query));
 
@@ -83,6 +86,9 @@ class ApiClient {
     final blocked = res.statusCode == 403 && message.toLowerCase().contains('blocked');
     if (!isLoginRequest && (res.statusCode == 401 || blocked)) {
       onSessionExpired?.call(message);
+    }
+    if (res.statusCode == 423 && data is Map && data['details'] is Map && (data['details'] as Map)['code'] == 'NIGHT_LOCK') {
+      onNightLock?.call(Map<String, dynamic>.from((data['details'] as Map)['lock'] as Map));
     }
     return ApiException(message, statusCode: res.statusCode);
   }

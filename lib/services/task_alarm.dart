@@ -1,37 +1,55 @@
 import 'package:flutter/services.dart';
 
-/// The "accept this task" alarm. The ringing notification itself is made by
-/// Android code (TaskAlarmNotifier.kt): it keeps ringing until it's removed.
-/// This file lets Flutter remove it and find out if the app was opened from it.
+/// How the app was opened from an alarm notification.
+class AlarmLaunch {
+  AlarmLaunch(this.tag, {this.ticketId, this.ringId, this.accept = false});
+  final String tag;
+  final String? ticketId;
+  final String? ringId; // admin's "ring"
+  final bool accept; // ACCEPT / OK, SEEN button was tapped
+
+  static AlarmLaunch? fromMap(Object? m) {
+    if (m is! Map || m['tag'] == null) return null;
+    return AlarmLaunch(m['tag'] as String,
+        ticketId: m['ticketId'] as String?, ringId: m['ringId'] as String?, accept: m['accept'] == true);
+  }
+}
+
+/// The ringing alarm notifications ("accept this task" and the admin's "ring").
+/// They are made by Android code (TaskAlarmNotifier.kt) and keep ringing until
+/// removed. This file lets Flutter remove them and see if the app was opened from one.
 class TaskAlarm {
   static const _channel = MethodChannel('kreedum/alarm');
 
-  /// Called when the alarm notification is tapped while the app is already open.
-  static void onTapped(void Function(String ticketId, bool accept) handler) {
+  /// Called when an alarm notification is tapped while the app is already open.
+  static void onTapped(void Function(AlarmLaunch launch) handler) {
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'alarmTapped') {
-        final m = Map<String, dynamic>.from(call.arguments as Map);
-        handler(m['ticketId'] as String, m['accept'] == true);
+        final l = AlarmLaunch.fromMap(call.arguments);
+        if (l != null) handler(l);
       }
     });
   }
 
-  /// If the app was started from the alarm notification: {ticketId, accept}.
-  static Future<(String, bool)?> takeLaunch() async {
+  /// If the app was started from an alarm notification.
+  static Future<AlarmLaunch?> takeLaunch() async {
     try {
-      final m = await _channel.invokeMethod<Map>('takeLaunch');
-      if (m == null) return null;
-      return (m['ticketId'] as String, m['accept'] == true);
+      return AlarmLaunch.fromMap(await _channel.invokeMethod<Map>('takeLaunch'));
     } catch (_) {
       return null;
     }
   }
 
-  /// Stops the ringing for this ticket (removes its notification). If the task
-  /// is still not accepted, the server rings again a few minutes later.
-  static Future<void> clearFor(String ticketId) async {
+  /// Stops one alarm (removes its notification).
+  static Future<void> clearTag(String tag) async {
     try {
-      await _channel.invokeMethod('cancel', {'ticketId': ticketId});
+      await _channel.invokeMethod('cancel', {'tag': tag});
     } catch (_) {}
   }
+
+  /// Stops the "accept" alarm of a ticket. If it's still not accepted, the
+  /// server rings again a few minutes later.
+  static Future<void> clearFor(String ticketId) => clearTag('accept-$ticketId');
+
+  static Future<void> clearRing(String ringId) => clearTag('ring-$ringId');
 }

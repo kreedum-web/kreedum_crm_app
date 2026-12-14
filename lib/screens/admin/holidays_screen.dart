@@ -85,10 +85,10 @@ class _HolidaysScreenState extends State<HolidaysScreen> {
           child: _loading
               ? const Center(child: CircularProgressIndicator())
               : _error != null
-                  ? RetryView(message: _error!, onRetry: _load)
+                  ? PullToRefresh(onRefresh: _load, child: RetryView(message: _error!, onRetry: _load))
                   : _holidays.isEmpty
-                      ? const Center(child: Text('No holidays added for this year'))
-                      : ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 96), children: [
+                      ? PullToRefresh(onRefresh: _load, child: const Text('No holidays added for this year'))
+                      : RefreshIndicator(onRefresh: _load, child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 96), children: [
                           for (final h in _holidays)
                             Card(
                               child: ListTile(
@@ -98,7 +98,7 @@ class _HolidaysScreenState extends State<HolidaysScreen> {
                                 trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => _delete(h)),
                               ),
                             ),
-                        ]),
+                        ])),
         ),
       ]),
     );

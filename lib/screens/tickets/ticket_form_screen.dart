@@ -9,6 +9,7 @@ import '../../state/auth_provider.dart';
 import '../../widgets/select_field.dart';
 import '../../widgets/ui.dart';
 import 'attach_photo.dart';
+import '../../services/categories.dart';
 
 /// Create a ticket (anyone) or edit one (admin, pass [existing]).
 /// When creating, pops the new ticket's id; when editing, pops 'saved'.
@@ -58,6 +59,7 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
     _assignee = (e['assignedTo'] as Map?)?['id']?.toString() ?? widget.presetAssigneeId;
     _due = e['dueAt'] != null ? DateTime.parse(e['dueAt'] as String).toLocal() : null;
     _loadPeople();
+    _loadTypes();
   }
 
   @override
@@ -66,6 +68,15 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
       c.dispose();
     }
     super.dispose();
+  }
+
+  // Ticket types come from the admin's list (Settings → Ticket types).
+  List<Category> _types = [];
+  Future<void> _loadTypes() async {
+    try {
+      final list = await Categories.load(Categories.ticketTypes, force: true);
+      if (mounted) setState(() => _types = list);
+    } catch (_) {/* the field shows the current type until it loads */}
   }
 
   /// Who the ticket can be for. Admin's tickets start right away; an employee's
@@ -176,7 +187,11 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
           SelectField<String>(
             label: 'Type',
             value: _type,
-            options: [for (final t in TicketUi.types) SelectOption(t, TicketUi.typeLabel(t), icon: TicketUi.typeIcon(t))],
+            options: [
+              for (final t in _types) SelectOption(t.key, t.name, icon: TicketUi.typeIcon(t.key)),
+              // Keep the ticket's current type selectable even if the list hasn't loaded.
+              if (!_types.any((t) => t.key == _type)) SelectOption(_type, TicketUi.typeLabel(_type), icon: TicketUi.typeIcon(_type)),
+            ],
             onChanged: (v) => setState(() => _type = v ?? 'task'),
           ),
           gap,

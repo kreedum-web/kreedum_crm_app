@@ -32,9 +32,15 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun readAlarmIntent(intent: Intent?) {
-        val ticketId = intent?.getStringExtra(TaskAlarmNotifier.EXTRA_TICKET) ?: return
-        pendingLaunch = mapOf("ticketId" to ticketId, "accept" to intent.getBooleanExtra(TaskAlarmNotifier.EXTRA_ACCEPT, false))
-        intent.removeExtra(TaskAlarmNotifier.EXTRA_TICKET)
+        val tag = intent?.getStringExtra(TaskAlarmNotifier.EXTRA_TAG) ?: return
+        val launch = mutableMapOf<String, Any>(
+            "tag" to tag,
+            "accept" to intent.getBooleanExtra(TaskAlarmNotifier.EXTRA_ACCEPT, false),
+        )
+        intent.getStringExtra(TaskAlarmNotifier.EXTRA_TICKET)?.let { launch["ticketId"] = it }
+        intent.getStringExtra(TaskAlarmNotifier.EXTRA_RING)?.let { launch["ringId"] = it }
+        pendingLaunch = launch
+        intent.removeExtra(TaskAlarmNotifier.EXTRA_TAG)
     }
 
     // Flutter talks to this through the "kreedum/alarm" channel (lib/services/task_alarm.dart).
@@ -43,9 +49,9 @@ class MainActivity : FlutterActivity() {
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kreedum/alarm").apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {
-                    // Removes the ringing notification for a ticket (stops the sound).
+                    // Removes a ringing notification (stops the sound), by its tag.
                     "cancel" -> {
-                        call.argument<String>("ticketId")?.let { TaskAlarmNotifier.cancel(this@MainActivity, it) }
+                        call.argument<String>("tag")?.let { TaskAlarmNotifier.cancelTag(this@MainActivity, it) }
                         result.success(null)
                     }
                     // Flutter asks once at start: "was I opened from an alarm?"

@@ -83,9 +83,9 @@ class _PendingRequestsScreenState extends State<PendingRequestsScreen> {
     if (_loading) {
       body = const Center(child: CircularProgressIndicator());
     } else if (_error != null) {
-      body = RetryView(message: _error!, onRetry: _load);
+      body = PullToRefresh(onRefresh: _load, child: RetryView(message: _error!, onRetry: _load));
     } else if (_leaves.isEmpty && _faces.isEmpty && _weeklyOff.isEmpty) {
-      body = const Center(child: Text('Nothing waiting. All caught up.'));
+      body = PullToRefresh(onRefresh: _load, child: const Text('Nothing waiting. All caught up.'));
     } else {
       body = RefreshIndicator(
         onRefresh: _load,

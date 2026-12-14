@@ -10,7 +10,8 @@ import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
 
-/// The "accept this task" alarm notification.
+/// The alarm notification: "accept this task" (type ticket_accept) and admin's
+/// "ring" (type ring: ticket reminder, ring one person, ring everyone).
 ///
 /// FLAG_INSISTENT makes Android repeat the sound over and over until the
 /// notification is removed (Accept tapped, or the app opens the task). It can't
@@ -23,7 +24,9 @@ object TaskAlarmNotifier {
     private val OLD_CHANNELS = listOf("task_alarm")
 
     const val EXTRA_TICKET = "kreedum_ticket_id"
+    const val EXTRA_RING = "kreedum_ring_id"
     const val EXTRA_ACCEPT = "kreedum_accept"
+    const val EXTRA_TAG = "kreedum_tag"
 
     fun tag(ticketId: String) = "accept-$ticketId"
 
@@ -54,21 +57,28 @@ object TaskAlarmNotifier {
     fun soundUri(context: Context): Uri = Uri.parse("android.resource://${context.packageName}/${R.raw.task_alarm}")
 
     fun show(context: Context, data: Map<String, String>) {
-        val ticketId = data["ticketId"] ?: return
+        val isRing = data["type"] == "ring"
+        val ticketId = data["ticketId"]?.takeIf { it.isNotEmpty() }
+        val ringId = data["ringId"]?.takeIf { it.isNotEmpty() }
+        if (isRing && ringId == null) return
+        if (!isRing && ticketId == null) return
+        val tag = data["tag"]?.takeIf { it.isNotEmpty() } ?: if (isRing) "ring-$ringId" else "accept-$ticketId"
         createChannel(context)
 
         fun openIntent(accept: Boolean, requestCode: Int): PendingIntent {
             val intent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra(EXTRA_TICKET, ticketId)
+                putExtra(EXTRA_RING, ringId)
                 putExtra(EXTRA_ACCEPT, accept)
+                putExtra(EXTRA_TAG, tag)
             }
             return PendingIntent.getActivity(
                 context, requestCode, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
         }
-        val base = ticketId.hashCode() and 0x0fffffff
+        val base = (tag.hashCode() and 0x0fffffff) * 2
 
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(context, CHANNEL_ID)
@@ -79,7 +89,7 @@ object TaskAlarmNotifier {
         val notification = builder
             .setSmallIcon(R.drawable.ic_stat_kreedum)
             .setColor(context.getColor(R.color.kreedum_blue))
-            .setContentTitle(data["title"] ?: "New task: tap to accept")
+            .setContentTitle(data["title"] ?: if (isRing) "Admin is calling you" else "New task: tap to accept")
             .setContentText(data["body"] ?: "")
             .setStyle(Notification.BigTextStyle().bigText(data["body"] ?: ""))
             .setCategory(Notification.CATEGORY_ALARM)
@@ -87,16 +97,16 @@ object TaskAlarmNotifier {
             .setOngoing(true) // can't be swiped away
             .setAutoCancel(false)
             .setContentIntent(openIntent(false, base))
-            .addAction(Notification.Action.Builder(null, "ACCEPT", openIntent(true, base + 1)).build())
+            .addAction(Notification.Action.Builder(null, if (isRing) "OK, SEEN" else "ACCEPT", openIntent(true, base + 1)).build())
             .build()
         notification.flags = notification.flags or Notification.FLAG_INSISTENT // repeat the sound
 
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(tag(ticketId), 0, notification)
+        nm.notify(tag, 0, notification)
     }
 
-    fun cancel(context: Context, ticketId: String) {
+    fun cancelTag(context: Context, tag: String) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.cancel(tag(ticketId), 0)
+        nm.cancel(tag, 0)
     }
 }

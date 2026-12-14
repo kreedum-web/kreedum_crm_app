@@ -8,6 +8,8 @@ import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/api_client.dart';
+import '../../services/categories.dart';
+import '../../widgets/select_field.dart';
 import '../../state/auth_provider.dart';
 import '../../widgets/ui.dart';
 import '../tickets/attach_photo.dart';
@@ -25,6 +27,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
   List<Map<String, dynamic>> _items = [];
   bool _loading = true;
   String? _error;
+  // Search box and category filter (apply to all three tabs).
+  final _search = TextEditingController();
+  String? _category; // null = all
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -34,6 +45,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   Future<void> _load() async {
     try {
+      await Categories.load(Categories.library, force: true).catchError((_) => <Category>[]);
       final res = await ApiClient.instance.get('/resources');
       setState(() {
         _items = List<Map<String, dynamic>>.from(res['resources'] as List);
@@ -45,7 +57,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
     if (mounted) setState(() => _loading = false);
   }
 
-  List<Map<String, dynamic>> _of(String kind) => _items.where((r) => r['kind'] == kind).toList();
+  String _catName(Map r) => Categories.nameOf(Categories.library, r['category'] as String? ?? 'other');
+
+  /// Items of one tab, after the search box and category filter.
+  List<Map<String, dynamic>> _of(String kind) {
+    final q = _search.text.trim().toLowerCase();
+    return _items.where((r) {
+      if (r['kind'] != kind) return false;
+      if (_category != null && (r['category'] ?? 'other') != _category) return false;
+      if (q.isEmpty) return true;
+      return [r['title'], r['note'], _catName(r), if (kind == 'link') r['url']].whereType<String>().any((t) => t.toLowerCase().contains(q));
+    }).toList();
+  }
 
   // ---- admin: add / delete -------------------------------------------------
 
@@ -62,7 +85,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _AddSheet(kind: kind, presetTitle: file?['name'] == 'photo' ? null : file?['name']),
+      builder: (_) => _AddSheet(kind: kind, presetTitle: file?['name'] == 'photo' ? null : file?['name'], presetCategory: _category),
     );
     if (result == null) return;
     try {
@@ -71,12 +94,46 @@ class _LibraryScreenState extends State<LibraryScreen> {
         'title': result['title'],
         'url': kind == 'link' ? result['url'] : file!['url'],
         if ((result['note'] ?? '').isNotEmpty) 'note': result['note'],
+        'category': result['category'], // a key, or the name of a NEW category
       });
       _load();
     } catch (e) {
       if (mounted) showError(context, e);
     }
   }
+
+  // Admin: change name, category, note (and the address of a link).
+  Future<void> _editItem(Map<String, dynamic> r) async {
+    final result = await showModalBottomSheet<Map<String, String>>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _AddSheet(kind: r['kind'] as String, existing: r),
+    );
+    if (result == null) return;
+    try {
+      await ApiClient.instance.patch('/resources/${r['id']}', {
+        'title': result['title'],
+        'note': result['note'] ?? '',
+        'category': result['category'],
+        if (r['kind'] == 'link') 'url': result['url'],
+      });
+      _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Widget _adminMenu(Map<String, dynamic> r) => PopupMenuButton<String>(
+        icon: const Icon(Icons.more_vert, size: 20),
+        onSelected: (v) => v == 'edit' ? _editItem(r) : _delete(r),
+        itemBuilder: (_) => const [
+          PopupMenuItem(value: 'edit', child: Text('Edit name / category')),
+          PopupMenuItem(value: 'delete', child: Text('Delete')),
+        ],
+      );
+
+  Widget _catChip(Map r) => Text(_catName(r), style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w600));
 
   Future<void> _delete(Map<String, dynamic> r) async {
     if (!await confirm(context, title: 'Delete "${r['title']}"?', message: 'It will be removed for everyone.', confirmText: 'Delete', danger: true)) return;
@@ -140,13 +197,60 @@ class _LibraryScreenState extends State<LibraryScreen> {
         body: _loading
             ? const Center(child: CircularProgressIndicator())
             : _error != null
-                ? RetryView(message: _error!, onRetry: _load)
-                : TabBarView(children: [
-                    _list(_of('link'), isAdmin, empty: 'No quick links yet', builder: (r) => _linkTile(r, isAdmin)),
-                    _imageGrid(_of('image'), isAdmin),
-                    _list(_of('pdf'), isAdmin, empty: 'No PDFs yet', builder: (r) => _pdfTile(r, isAdmin)),
+                ? PullToRefresh(onRefresh: _load, child: RetryView(message: _error!, onRetry: _load))
+                : Column(children: [
+                    _filters(),
+                    Expanded(
+                      child: TabBarView(children: [
+                        _list(_of('link'), isAdmin, empty: 'No quick links', builder: (r) => _linkTile(r, isAdmin)),
+                        _imageGrid(_of('image'), isAdmin),
+                        _list(_of('pdf'), isAdmin, empty: 'No PDFs', builder: (r) => _pdfTile(r, isAdmin)),
+                      ]),
+                    ),
                   ]),
       ),
+    );
+  }
+
+  // Search box + category chips (only categories that have items).
+  Widget _filters() {
+    final used = {for (final r in _items) (r['category'] as String?) ?? 'other'};
+    final cats = Categories.nameOf; // shorthand
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+      child: Column(children: [
+        TextField(
+          controller: _search,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            isDense: true,
+            prefixIcon: const Icon(Icons.search),
+            hintText: 'Search by name or category',
+            suffixIcon: _search.text.isEmpty
+                ? null
+                : IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => _search.clear())),
+          ),
+        ),
+        if (used.length > 1)
+          SizedBox(
+            height: 46,
+            child: ListView(scrollDirection: Axis.horizontal, children: [
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: ChoiceChip(label: const Text('All'), selected: _category == null, onSelected: (_) => setState(() => _category = null)),
+              ),
+              for (final key in used.toList()..sort((a, b) => cats(Categories.library, a).compareTo(cats(Categories.library, b))))
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: Text(cats(Categories.library, key)),
+                    selected: _category == key,
+                    onSelected: (on) => setState(() => _category = on ? key : null),
+                  ),
+                ),
+            ]),
+          ),
+      ]),
     );
   }
 
@@ -163,12 +267,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
         child: ListTile(
           leading: const Icon(Icons.link),
           title: Text(r['title'] as String),
-          subtitle: Text([r['note'], r['url']].whereType<String>().join('\n'), maxLines: 3, overflow: TextOverflow.ellipsis),
+          subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _catChip(r),
+            Text([r['note'], r['url']].whereType<String>().join('\n'), maxLines: 3, overflow: TextOverflow.ellipsis),
+          ]),
           onTap: () => openExternal(context, r['url'] as String),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
             IconButton(tooltip: 'Copy', icon: const Icon(Icons.copy, size: 20), onPressed: () => _copy(r)),
             IconButton(tooltip: 'Share', icon: const Icon(Icons.share_outlined, size: 20), onPressed: () => _shareText(r)),
-            if (isAdmin) IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline, size: 20), onPressed: () => _delete(r)),
+            if (isAdmin) _adminMenu(r),
           ]),
         ),
       );
@@ -177,12 +284,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
         child: ListTile(
           leading: Icon(Icons.picture_as_pdf, color: Theme.of(context).colorScheme.error),
           title: Text(r['title'] as String),
-          subtitle: r['note'] != null ? Text(r['note'] as String) : null,
+          subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _catChip(r),
+            if (r['note'] != null) Text(r['note'] as String),
+          ]),
           onTap: () => openExternal(context, r['url'] as String),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
             IconButton(tooltip: 'Copy link', icon: const Icon(Icons.copy, size: 20), onPressed: () => _copy(r)),
             IconButton(tooltip: 'Share', icon: const Icon(Icons.share_outlined, size: 20), onPressed: () => _shareText(r)),
-            if (isAdmin) IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline, size: 20), onPressed: () => _delete(r)),
+            if (isAdmin) _adminMenu(r),
           ]),
         ),
       );
@@ -197,7 +307,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               crossAxisCount: 2,
               mainAxisSpacing: 10,
               crossAxisSpacing: 10,
-              childAspectRatio: 0.85,
+              childAspectRatio: 0.8,
               children: [
                 for (final r in items)
                   Card(
@@ -219,9 +329,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           child: Text(r['title'] as String, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
                         ),
                         Row(children: [
-                          const Spacer(),
+                          const SizedBox(width: 10),
+                          Expanded(child: _catChip(r)),
                           IconButton(tooltip: 'Share image', icon: const Icon(Icons.share_outlined, size: 20), onPressed: () => _shareImage(r)),
-                          if (isAdmin) IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline, size: 20), onPressed: () => _delete(r)),
+                          if (isAdmin) _adminMenu(r),
                         ]),
                       ]),
                     ),
@@ -234,9 +345,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
 /// Admin: title (+ link) (+ note) for a new library item.
 class _AddSheet extends StatefulWidget {
-  const _AddSheet({required this.kind, this.presetTitle});
+  const _AddSheet({required this.kind, this.presetTitle, this.presetCategory, this.existing});
   final String kind;
   final String? presetTitle;
+  final String? presetCategory;
+  final Map<String, dynamic>? existing; // editing an item
 
   @override
   State<_AddSheet> createState() => _AddSheetState();
@@ -244,9 +357,41 @@ class _AddSheet extends StatefulWidget {
 
 class _AddSheetState extends State<_AddSheet> {
   final _formKey = GlobalKey<FormState>();
-  late final _title = TextEditingController(text: widget.presetTitle?.replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '') ?? '');
-  final _url = TextEditingController();
-  final _note = TextEditingController();
+  late final _title = TextEditingController(
+      text: widget.existing?['title'] as String? ?? widget.presetTitle?.replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '') ?? '');
+  late final _url = TextEditingController(text: widget.existing?['url'] as String? ?? '');
+  late final _note = TextEditingController(text: widget.existing?['note'] as String? ?? '');
+
+  // Category: picked from the admin's list, or a new one typed here.
+  List<Category> _cats = [];
+  late String _category = widget.existing?['category'] as String? ?? widget.presetCategory ?? 'other';
+  String? _newCategory; // name typed for a new category
+  int _rev = 0;
+  static const _newValue = '__new__';
+
+  @override
+  void initState() {
+    super.initState();
+    Categories.load(Categories.library).then((l) {
+      if (mounted) setState(() => _cats = l);
+    }).catchError((_) {});
+  }
+
+  Future<void> _pickNewCategory() async {
+    final name = await askText(context, title: 'New category', label: 'Category name', hint: 'e.g. Gym equipment', confirmText: 'Use', minLength: 2);
+    if (name == null) return;
+    // Typed a name that already exists: just select it.
+    final match = _cats.where((c) => c.name.toLowerCase() == name.trim().toLowerCase());
+    setState(() {
+      if (match.isNotEmpty) {
+        _category = match.first.key;
+        _newCategory = null;
+      } else {
+        _newCategory = name.trim();
+        _category = _newValue;
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -259,17 +404,18 @@ class _AddSheetState extends State<_AddSheet> {
   @override
   Widget build(BuildContext context) {
     final label = switch (widget.kind) { 'link' => 'quick link', 'image' => 'image', _ => 'PDF' };
+    final editing = widget.existing != null;
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
       child: Form(
         key: _formKey,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('Add $label', style: Theme.of(context).textTheme.titleLarge),
+          Text('${editing ? 'Edit' : 'Add'} $label', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 14),
           TextFormField(
             controller: _title,
             textCapitalization: TextCapitalization.sentences,
-            decoration: InputDecoration(labelText: 'Title', hintText: widget.kind == 'image' ? 'e.g. UPI payment QR' : 'e.g. Product catalogue'),
+            decoration: InputDecoration(labelText: 'Name', hintText: widget.kind == 'image' ? 'e.g. UPI payment QR' : 'e.g. Product catalogue'),
             validator: (v) => (v ?? '').trim().length < 2 ? 'Give it a title' : null,
           ),
           if (widget.kind == 'link') ...[
@@ -282,14 +428,45 @@ class _AddSheetState extends State<_AddSheet> {
             ),
           ],
           const SizedBox(height: 12),
+          SelectField<String>(
+            key: ValueKey('$_category-${_cats.length}-$_newCategory-$_rev'),
+            label: 'Category',
+            value: _category,
+            options: [
+              for (final c in _cats) SelectOption(c.key, c.name, icon: c.key == Categories.qrCode ? Icons.qr_code_2 : Icons.folder_outlined),
+              if (_newCategory != null) SelectOption(_newValue, '$_newCategory (new)', icon: Icons.create_new_folder_outlined),
+              if (_cats.isNotEmpty && !_cats.any((c) => c.key == _category) && _category != _newValue)
+                SelectOption(_category, Categories.nameOf(Categories.library, _category), icon: Icons.folder_outlined),
+              const SelectOption('__new__+', '+ Create a new category…', icon: Icons.add),
+            ],
+            onChanged: (v) {
+              if (v == '__new__+') {
+                setState(() => _rev++); // show the current choice again if they cancel
+                _pickNewCategory();
+              } else if (v != null) {
+                setState(() => _category = v);
+              }
+            },
+          ),
+          if (widget.kind == 'image')
+            Padding(
+              padding: const EdgeInsets.only(top: 4, left: 4),
+              child: Text('Images in "QR code" show on everyone\'s QR codes page.', style: Theme.of(context).textTheme.bodySmall),
+            ),
+          const SizedBox(height: 12),
           TextFormField(controller: _note, decoration: const InputDecoration(labelText: 'Note (optional)', hintText: 'When to use it')),
           const SizedBox(height: 16),
           FilledButton(
             onPressed: () {
               if (!_formKey.currentState!.validate()) return;
-              Navigator.pop(context, {'title': _title.text.trim(), 'url': _url.text.trim(), 'note': _note.text.trim()});
+              Navigator.pop(context, {
+                'title': _title.text.trim(),
+                'url': _url.text.trim(),
+                'note': _note.text.trim(),
+                'category': _category == _newValue ? _newCategory! : _category,
+              });
             },
-            child: const Text('Add'),
+            child: Text(editing ? 'Save' : 'Add'),
           ),
         ]),
       ),

@@ -34,6 +34,9 @@ class _AttendanceSettingsScreenState extends State<AttendanceSettingsScreen> {
   int _retentionDays = 30;
   String _checkInReminder = '12:00';
   String _checkOutReminder = '20:30';
+  bool _nightLock = false;
+  String _lockAt = '21:00';
+  String _unlockAt = '08:00';
   bool _acceptAlarm = true;
   int _acceptEvery = 2;
   String _acceptFrom = '09:00';
@@ -69,6 +72,9 @@ class _AttendanceSettingsScreenState extends State<AttendanceSettingsScreen> {
         _checkInReminder = s['checkInReminderAt'] as String? ?? '12:00';
         _checkOutReminder = s['checkOutReminderAt'] as String? ?? '20:30';
         _retentionDays = (s['selfieRetentionDays'] as num?)?.toInt() ?? 30;
+        _nightLock = s['nightLockEnabled'] as bool? ?? false;
+        _lockAt = s['nightLockAt'] as String? ?? '21:00';
+        _unlockAt = s['nightUnlockAt'] as String? ?? '08:00';
         _acceptAlarm = s['acceptAlarmEnabled'] as bool? ?? true;
         _acceptEvery = (s['acceptAlarmEveryMinutes'] as num?)?.toInt() ?? 2;
         _acceptFrom = s['acceptAlarmFrom'] as String? ?? '09:00';
@@ -126,6 +132,9 @@ class _AttendanceSettingsScreenState extends State<AttendanceSettingsScreen> {
         'checkInReminderAt': _checkInReminder,
         'checkOutReminderAt': _checkOutReminder,
         'selfieRetentionDays': _retentionDays,
+        'nightLockEnabled': _nightLock,
+        'nightLockAt': _lockAt,
+        'nightUnlockAt': _unlockAt,
         'acceptAlarmEnabled': _acceptAlarm,
         'acceptAlarmEveryMinutes': _acceptEvery,
         'acceptAlarmFrom': _acceptFrom,
@@ -242,6 +251,24 @@ class _AttendanceSettingsScreenState extends State<AttendanceSettingsScreen> {
             if (_reminders) ...[
               _timeTile('Check-in reminder', _checkInReminder, 'To anyone not checked in yet', (v) => _checkInReminder = v),
               _timeTile('Check-out reminder', _checkOutReminder, 'To anyone who forgot to check out', (v) => _checkOutReminder = v),
+            ],
+          ]),
+        ),
+        const SizedBox(height: 16),
+
+        Text('Night lock', style: theme.textTheme.titleSmall),
+        Card(
+          child: Column(children: [
+            SwitchListTile(
+              title: const Text('Lock the app at night'),
+              subtitle: const Text('Employees can\'t use the app between these times. It opens again by itself in the morning. '
+                  'You can unlock it for one person from their profile.'),
+              value: _nightLock,
+              onChanged: (v) => setState(() => _nightLock = v),
+            ),
+            if (_nightLock) ...[
+              _timeTile('Lock at', _lockAt, 'e.g. after the shop closes', (v) => _lockAt = v),
+              _timeTile('Unlock at', _unlockAt, 'Opens automatically next morning', (v) => _unlockAt = v),
             ],
           ]),
         ),

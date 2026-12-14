@@ -11,6 +11,7 @@ import '../common/attendance_calendar_view.dart';
 import '../common/gov_id_photo.dart';
 import '../tickets/tickets_list.dart';
 import 'employee_form_screen.dart';
+import 'rings_screen.dart';
 
 /// Admin: everything about one person. Data from GET /api/employees/:id/overview.
 class EmployeeProfileScreen extends StatefulWidget {
@@ -61,6 +62,13 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen> {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  // ---- Night lock ------------------------------------------------------------
+
+  Future<void> _unlock(int? minutes) =>
+      _run(() => ApiClient.instance.post('/employees/$_id/unlock', {if (minutes != null) 'minutes': minutes}));
+
+  Future<void> _relock() => _run(() => ApiClient.instance.delete('/employees/$_id/unlock'));
 
   // ---- Actions from the ⋮ menu -------------------------------------------
 
@@ -157,6 +165,12 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen> {
       appBar: AppBar(
         title: Text(emp['name'] as String),
         actions: [
+          if (!isMe && !blocked)
+            IconButton(
+              tooltip: 'Ring their phone',
+              icon: const Icon(Icons.notifications_active_outlined),
+              onPressed: () => sendRing(context, userIds: [_id], who: (emp['name'] as String).split(' ').first),
+            ),
           PopupMenuButton<String>(
             onSelected: (v) => switch (v) {
               'edit' => _edit(),
@@ -209,6 +223,10 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen> {
               Text('Blocked: ${emp['blockedReason']}', style: TextStyle(color: theme.colorScheme.error)),
             ],
             const SizedBox(height: 16),
+
+            // Night lock: it's lock time now; admin can open the app for them.
+            if (_data!['lock'] is Map && (_data!['lock'] as Map)['nightNow'] == true && emp['role'] != 'admin')
+              _NightLockCard(lock: Map<String, dynamic>.from(_data!['lock'] as Map), onUnlock: _unlock, onRelock: _relock),
 
             // Things waiting for the admin's decision
             if (face['status'] == 'pending')
@@ -466,4 +484,47 @@ class _Tag extends StatelessWidget {
 
 extension on String {
   String ifEmptyThen(String fallback) => isEmpty ? fallback : this;
+}
+
+/// Shown during night-lock hours: is the app locked for this person, and
+/// buttons to open it for a while (it never stays open past the morning unlock time).
+class _NightLockCard extends StatelessWidget {
+  const _NightLockCard({required this.lock, required this.onUnlock, required this.onRelock});
+  final Map<String, dynamic> lock;
+  final Future<void> Function(int? minutes) onUnlock;
+  final Future<void> Function() onRelock;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final locked = lock['locked'] == true;
+    final until = lock['unlockedUntil'] != null ? DateFormat('h:mm a').format(DateTime.parse(lock['unlockedUntil'] as String).toLocal()) : null;
+    return Card(
+      color: locked ? const Color(0xFF101828) : theme.colorScheme.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Icon(locked ? Icons.nightlight_round : Icons.lock_open, color: locked ? const Color(0xFFFFD27A) : null),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                locked ? 'App is night-locked (opens at ${lock['unlockAt']})' : 'App unlocked until $until',
+                style: TextStyle(fontWeight: FontWeight.w600, color: locked ? Colors.white : null),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 10),
+          if (locked)
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              FilledButton.tonal(onPressed: () => onUnlock(60), child: const Text('Unlock 1 hour')),
+              FilledButton.tonal(onPressed: () => onUnlock(120), child: const Text('2 hours')),
+              FilledButton(onPressed: () => onUnlock(null), child: const Text('Until morning')),
+            ])
+          else
+            OutlinedButton.icon(onPressed: onRelock, icon: const Icon(Icons.lock_outline), label: const Text('Lock again now')),
+        ]),
+      ),
+    );
+  }
 }

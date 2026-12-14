@@ -13,6 +13,7 @@ import '../common/library_screen.dart';
 import '../../services/task_alarm.dart';
 import 'attach_photo.dart';
 import 'ticket_form_screen.dart';
+import '../admin/rings_screen.dart';
 
 /// One ticket: details, actions (status, follow-up), the full timeline, and a
 /// comment box at the bottom. GET /api/tickets/:id
@@ -243,6 +244,13 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
       appBar: AppBar(
         title: Text(t['code'] as String? ?? 'Ticket'),
         actions: [
+          // Admin: make the assignee's phone ring with the alarm (a reminder about this ticket).
+          if (me.isAdmin && active && (t['assignedTo'] as Map?)?['id']?.toString() != me.id)
+            IconButton(
+              tooltip: 'Ring reminder',
+              icon: const Icon(Icons.notifications_active_outlined),
+              onPressed: () => sendRing(context, ticketId: _id, who: (((t['assignedTo'] as Map?)?['name'] as String?) ?? 'assignee').split(' ').first),
+            ),
           IconButton(tooltip: 'Share', icon: const Icon(Icons.share_outlined), onPressed: _share),
           if (me.isAdmin) IconButton(tooltip: 'Edit', icon: const Icon(Icons.edit_outlined), onPressed: _edit),
         ],

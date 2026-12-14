@@ -79,7 +79,7 @@ class _DepartmentsScreenState extends State<DepartmentsScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? RetryView(message: _error!, onRetry: _load)
+              ? PullToRefresh(onRefresh: _load, child: RetryView(message: _error!, onRetry: _load))
               : RefreshIndicator(
                   onRefresh: _load,
                   child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 96), children: [

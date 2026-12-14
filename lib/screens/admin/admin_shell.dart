@@ -10,6 +10,9 @@ import 'holidays_screen.dart';
 import 'departments_screen.dart';
 import '../common/library_screen.dart';
 import 'employees_tab.dart';
+import 'categories_screen.dart';
+import 'rings_screen.dart';
+import '../../services/categories.dart';
 
 /// Admin app: 4 tabs at the bottom (Home, Employees, Tickets, Settings).
 class AdminShell extends StatefulWidget {
@@ -63,9 +66,16 @@ class _AdminSettingsTiles extends StatelessWidget {
     return Card(
       child: Column(children: [
         ListTile(
+          leading: const Icon(Icons.notifications_active_outlined),
+          title: const Text('Ring'),
+          subtitle: const Text('Ring everyone\'s phone, see who has seen your rings'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RingsScreen())),
+        ),
+        ListTile(
           leading: const Icon(Icons.schedule),
           title: const Text('Attendance settings'),
-          subtitle: const Text('Timings, shop location, face strictness, reminders'),
+          subtitle: const Text('Timings, shop location, night lock, alarms, reminders'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AttendanceSettingsScreen())),
         ),
@@ -84,11 +94,35 @@ class _AdminSettingsTiles extends StatelessWidget {
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DepartmentsScreen())),
         ),
         ListTile(
+          leading: const Icon(Icons.label_outline),
+          title: const Text('Ticket types'),
+          subtitle: const Text('Task, Lead, Complaint… add your own'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => const CategoriesScreen(group: Categories.ticketTypes, title: 'Ticket types', itemWord: 'ticket type', icon: Icons.label_outline),
+            ),
+          ),
+        ),
+        ListTile(
           leading: const Icon(Icons.collections_bookmark_outlined),
           title: const Text('Quick links & files'),
           subtitle: const Text('Links, QR codes, equipment photos, PDFs for staff'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LibraryScreen())),
+        ),
+        ListTile(
+          leading: const Icon(Icons.folder_outlined),
+          title: const Text('Library categories'),
+          subtitle: const Text('QR code, Catalogue, Price list… for links, images and PDFs'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => const CategoriesScreen(group: Categories.library, title: 'Library categories', itemWord: 'category', icon: Icons.folder_outlined),
+            ),
+          ),
         ),
       ]),
     );

@@ -122,9 +122,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? Center(child: Text(_error!))
+              ? PullToRefresh(onRefresh: _load, child: Text(_error!))
               : _items.isEmpty
-                  ? const Center(child: Text('No notifications yet'))
+                  ? PullToRefresh(onRefresh: _load, child: const Text('No notifications yet'))
                   : RefreshIndicator(
                       onRefresh: _load,
                       child: ListView.separated(
