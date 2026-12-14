@@ -54,8 +54,8 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
         _timeline = List<Map<String, dynamic>>.from(res['timeline'] as List);
         _error = null;
       });
-      // Opened the task: stop the ringing (the reminder comes back until Accept is tapped).
-      if (_ticket!['awaitingAccept'] == true) TaskAlarm.stop();
+      // Opened the task: stop the ringing for now (it comes back until Accept is tapped).
+      if (_ticket!['awaitingAccept'] == true) TaskAlarm.clearFor(_id);
     } on ApiException catch (e) {
       setState(() => _error = e.message);
     }

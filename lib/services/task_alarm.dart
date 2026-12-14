@@ -1,31 +1,37 @@
 import 'package:flutter/services.dart';
 
-/// Alarm sound for "accept this task", played by Android code in MainActivity.kt.
-///
-/// When the app is closed or in the background, the push itself rings (channel
-/// "task_alarm"). When the app is OPEN, Android doesn't show the push, so we
-/// ring from here instead.
+/// The "accept this task" alarm. The ringing notification itself is made by
+/// Android code (TaskAlarmNotifier.kt): it keeps ringing until it's removed.
+/// This file lets Flutter remove it and find out if the app was opened from it.
 class TaskAlarm {
   static const _channel = MethodChannel('kreedum/alarm');
 
-  /// Rings (on repeat) for up to [seconds], or until [stop].
-  static Future<void> play({int seconds = 20}) async {
-    try {
-      await _channel.invokeMethod('play', {'seconds': seconds});
-    } catch (_) {/* never crash over a sound */}
+  /// Called when the alarm notification is tapped while the app is already open.
+  static void onTapped(void Function(String ticketId, bool accept) handler) {
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'alarmTapped') {
+        final m = Map<String, dynamic>.from(call.arguments as Map);
+        handler(m['ticketId'] as String, m['accept'] == true);
+      }
+    });
   }
 
-  static Future<void> stop() async {
+  /// If the app was started from the alarm notification: {ticketId, accept}.
+  static Future<(String, bool)?> takeLaunch() async {
     try {
-      await _channel.invokeMethod('stop');
-    } catch (_) {}
+      final m = await _channel.invokeMethod<Map>('takeLaunch');
+      if (m == null) return null;
+      return (m['ticketId'] as String, m['accept'] == true);
+    } catch (_) {
+      return null;
+    }
   }
 
-  /// Stops the sound and removes the "accept task" notification from the tray.
+  /// Stops the ringing for this ticket (removes its notification). If the task
+  /// is still not accepted, the server rings again a few minutes later.
   static Future<void> clearFor(String ticketId) async {
-    await stop();
     try {
-      await _channel.invokeMethod('cancel', {'tag': 'accept-$ticketId'});
+      await _channel.invokeMethod('cancel', {'ticketId': ticketId});
     } catch (_) {}
   }
 }

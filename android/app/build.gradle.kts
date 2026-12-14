@@ -74,3 +74,9 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Only to compile AlarmMessagingService.kt. The real Firebase Messaging library
+    // comes with the firebase_messaging Flutter plugin (its version is used at runtime).
+    compileOnly("com.google.firebase:firebase-messaging:24.1.0")
+}

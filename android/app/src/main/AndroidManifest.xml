@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- Talk to the backend (release builds need this explicitly). -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Face check-in selfies. -->
@@ -44,6 +45,18 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_color"
             android:resource="@color/kreedum_blue" />
+        <!-- Our push receiver (AlarmMessagingService.kt) replaces the Firebase plugin's own,
+             so "accept task" pushes ring even when the app is closed. -->
+        <service
+            android:name="io.flutter.plugins.firebase.messaging.FlutterFirebaseMessagingService"
+            tools:node="remove" />
+        <service
+            android:name=".AlarmMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
         <!-- Pushes without a channel go to our normal channel (made in MainActivity). -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"

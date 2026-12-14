@@ -49,11 +49,16 @@ class PushService {
     // so we show a banner inside the app.
     // Tapping a notification while the app was in the background: open its screen.
     _openedSub ??= FirebaseMessaging.onMessageOpenedApp.listen((m) => openFromNotificationData(m.data));
+    // Alarm notification tapped (or its ACCEPT button) while the app is open.
+    TaskAlarm.onTapped(_fromAlarm);
     // Tapping a notification when the app was fully closed (it launched the app).
     if (!_checkedLaunch) {
       _checkedLaunch = true;
+      final alarm = await TaskAlarm.takeLaunch();
       final launch = await _messaging.getInitialMessage();
-      if (launch != null) {
+      if (alarm != null) {
+        Future.delayed(const Duration(milliseconds: 600), () => _fromAlarm(alarm.$1, alarm.$2));
+      } else if (launch != null) {
         // Give the home screen a moment to appear first.
         Future.delayed(const Duration(milliseconds: 600), () => openFromNotificationData(launch.data));
       }
@@ -61,13 +66,14 @@ class PushService {
 
     _messageSub ??= FirebaseMessaging.onMessage.listen((message) {
       _incoming.add(message);
-      final n = message.notification;
-      if (n == null) return;
-      // A task waiting to be accepted: ring and show a popup instead of a small banner.
+      // A task waiting to be accepted: the ringing notification is already shown by
+      // Android (TaskAlarmNotifier.kt); also show a popup with Accept.
       if (message.data['type'] == 'ticket_accept') {
         _showAcceptAlarm(message);
         return;
       }
+      final n = message.notification;
+      if (n == null) return;
       messengerKey.currentState?.showSnackBar(SnackBar(
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 5),
@@ -87,11 +93,24 @@ class PushService {
   // Ticket ids whose accept popup is open right now (so repeats don't stack popups).
   final Set<String> _acceptOpen = {};
 
+  // Opened from the alarm notification: accept (if ACCEPT was tapped), then open the task.
+  Future<void> _fromAlarm(String ticketId, bool accept) async {
+    if (accept) {
+      try {
+        await ApiClient.instance.post('/tickets/$ticketId/accept');
+        await TaskAlarm.clearFor(ticketId);
+        messengerKey.currentState?.showSnackBar(const SnackBar(content: Text('Task accepted')));
+      } catch (e) {
+        messengerKey.currentState?.showSnackBar(SnackBar(content: Text(e is ApiException ? e.message : 'Could not accept, try again')));
+      }
+    }
+    openFromNotificationData({'screen': 'ticket', 'ticketId': ticketId});
+  }
+
   void _showAcceptAlarm(RemoteMessage message) {
     final ticketId = message.data['ticketId']?.toString();
     final ctx = navigatorKey.currentContext;
     if (ticketId == null || ctx == null) return;
-    TaskAlarm.play();
     if (_acceptOpen.contains(ticketId)) return;
     _acceptOpen.add(ticketId);
     showDialog<void>(
@@ -99,14 +118,13 @@ class PushService {
       barrierDismissible: false,
       builder: (dctx) => AlertDialog(
         icon: const Icon(Icons.alarm, size: 40),
-        title: Text(message.notification?.title ?? 'New task'),
-        content: Text(message.notification?.body ?? ''),
+        title: Text(message.data['title']?.toString() ?? message.notification?.title ?? 'New task'),
+        content: Text(message.data['body']?.toString() ?? message.notification?.body ?? ''),
         actions: [
           TextButton(
             onPressed: () {
               Navigator.pop(dctx);
-              TaskAlarm.stop(); // it rings again in a few minutes until accepted
-              openFromNotificationData(message.data);
+              openFromNotificationData(message.data); // opening the task silences it for now
             },
             child: const Text('View'),
           ),
