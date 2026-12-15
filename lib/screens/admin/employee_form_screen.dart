@@ -6,6 +6,7 @@ import '../../core/api_client.dart';
 import '../../models/app_user.dart';
 import '../../widgets/select_field.dart';
 import '../../widgets/ui.dart';
+import '../../services/contact_picker.dart';
 
 /// Add a new employee, or edit one (pass [existing]).
 /// Pops `true` when saved, so the previous screen knows to reload.
@@ -34,6 +35,10 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
   DateTime? _joinedOn;
   String _role = 'employee';
   bool _saving = false;
+  // Own shift timings ("HH:mm"); null = the company's (Attendance settings).
+  final Map<String, String?> _timings = {'shiftStart': null, 'lateAfter': null, 'halfDayAfter': null};
+  late final Map<String, String?> _timingsBefore;
+  Map<String, dynamic> _company = {}; // company timings, to show what "default" means
 
   bool get _isEdit => widget.existing != null;
 
@@ -48,7 +53,15 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
     _weeklyOff = (e['weeklyOff'] as Map?)?['day'] as int?;
     _joinedOn = e['joinedOn'] != null ? DateTime.parse(e['joinedOn'] as String).toLocal() : null;
     _role = e['role'] as String? ?? 'employee';
+    final t = (e['timings'] as Map?) ?? {};
+    for (final k in _timings.keys.toList()) {
+      _timings[k] = t[k] as String?;
+    }
+    _timingsBefore = Map.of(_timings);
     _loadDepartments();
+    ApiClient.instance.get('/settings').then((res) {
+      if (mounted) setState(() => _company = Map<String, dynamic>.from(res['settings'] as Map));
+    }).catchError((_) {});
   }
 
   @override
@@ -68,6 +81,52 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
         if (_department != null && !_departments.contains(_department)) _departments.add(_department!);
       });
     } catch (_) {/* picker stays empty; can retry by reopening */}
+  }
+
+  // Fill name + mobile from the phone's contacts.
+  Future<void> _pickContact() async {
+    final c = await ContactPicker.pick();
+    if (c == null) return;
+    setState(() {
+      if (c.name.isNotEmpty) _name.text = c.name;
+      _phone.text = c.phone10;
+    });
+  }
+
+  Future<void> _pickTime(String key) async {
+    final cur = _timings[key] ?? _company[key] as String? ?? '11:00';
+    final parts = cur.split(':');
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: int.parse(parts[0]), minute: int.parse(parts[1])),
+    );
+    if (picked == null) return;
+    setState(() => _timings[key] = '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}');
+  }
+
+  String _show(String hhmm) {
+    final p = hhmm.split(':');
+    return DateFormat('h:mm a').format(DateTime(2000, 1, 1, int.parse(p[0]), int.parse(p[1])));
+  }
+
+  Widget _timingTile(String key, String label, String help) {
+    final own = _timings[key];
+    final company = _company[key] as String?;
+    return ListTile(
+      title: Text(label),
+      subtitle: Text(own != null ? help : 'Company time${company != null ? ' (${_show(company)})' : ''}'),
+      onTap: () => _pickTime(key),
+      trailing: own == null
+          ? const Icon(Icons.schedule)
+          : Row(mainAxisSize: MainAxisSize.min, children: [
+              Text(_show(own), style: const TextStyle(fontWeight: FontWeight.w600)),
+              IconButton(
+                tooltip: 'Use company time',
+                icon: const Icon(Icons.close, size: 18),
+                onPressed: () => setState(() => _timings[key] = null),
+              ),
+            ]),
+    );
   }
 
   Future<void> _pickJoinDate() async {
@@ -96,6 +155,8 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
       // Date only, sent as midday UTC so it can never slip to the previous day.
       if (_joinedOn != null) 'joinedOn': DateTime.utc(_joinedOn!.year, _joinedOn!.month, _joinedOn!.day, 12).toIso8601String(),
       if (!_isEdit) 'password': _password.text,
+      // Own timings: send when changed (null = back to the company's).
+      if (_timings.entries.any((e) => e.value != _timingsBefore[e.key])) 'timings': _timings,
     };
 
     try {
@@ -160,7 +221,10 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
               controller: _phone,
               keyboardType: TextInputType.phone,
               inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9+ ]')), LengthLimitingTextInputFormatter(15)],
-              decoration: const InputDecoration(labelText: 'Mobile number * (login ID)'),
+              decoration: InputDecoration(
+                labelText: 'Mobile number * (login ID)',
+                suffixIcon: IconButton(tooltip: 'Pick from contacts', icon: const Icon(Icons.contacts_outlined), onPressed: _pickContact),
+              ),
               validator: (v) {
                 final d = (v ?? '').replaceAll(RegExp(r'\D'), '');
                 final ten = d.length > 10 ? d.substring(d.length - 10) : d;
@@ -209,6 +273,18 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
                 ),
                 child: Text(_joinedOn == null ? 'Today' : DateFormat('d MMM yyyy').format(_joinedOn!)),
               ),
+            ),
+            gap,
+            Text('Shift timings', style: theme.textTheme.titleSmall),
+            const SizedBox(height: 4),
+            Text('Only if this person\'s timings differ from the company\'s. Tap a row to set it, ✕ to go back to the company time.',
+                style: theme.textTheme.bodySmall),
+            Card(
+              child: Column(children: [
+                _timingTile('shiftStart', 'Shift starts', 'Their own start time'),
+                _timingTile('lateAfter', 'Late after', 'Check-in after this = Late'),
+                _timingTile('halfDayAfter', 'Half day after', 'Check-in after this = Half day'),
+              ]),
             ),
             gap,
             SelectField<String>(

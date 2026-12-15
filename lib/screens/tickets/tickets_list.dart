@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/api_client.dart';
 import '../../core/ticket_ui.dart';
 import '../../state/auth_provider.dart';
+import '../../widgets/select_field.dart';
 import '../../widgets/ui.dart';
 import 'ticket_detail_screen.dart';
 import 'ticket_form_screen.dart';
@@ -26,6 +29,10 @@ class _TicketsListState extends State<TicketsList> {
   late String _filter = widget.initialFilter;
   String _sort = 'recent'; // recent | due
   String _search = '';
+  final _searchCtl = TextEditingController();
+  Timer? _debounce;
+  String? _employee; // admin: only tickets assigned to this person (null = everyone)
+  List<Map<String, dynamic>> _people = [];
   final List<Map<String, dynamic>> _tickets = [];
   int _total = 0;
   int _page = 1;
@@ -42,12 +49,63 @@ class _TicketsListState extends State<TicketsList> {
       if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 300) _loadMore();
     });
     _reload();
+    if (widget.assignedTo == null) {
+      ApiClient.instance.get('/people').then((res) {
+        if (mounted) setState(() => _people = List<Map<String, dynamic>>.from(res['people'] as List));
+      }).catchError((_) {});
+    }
   }
 
   @override
   void dispose() {
     _scroll.dispose();
+    _searchCtl.dispose();
+    _debounce?.cancel();
     super.dispose();
+  }
+
+  // Search as you type (waits until typing pauses). Empty box = all tickets again.
+  void _onSearch(String v) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 400), () {
+      if (v.trim() == _search) return;
+      _search = v.trim();
+      _reload();
+    });
+  }
+
+  void _clearSearch() {
+    _debounce?.cancel();
+    _searchCtl.clear();
+    FocusScope.of(context).unfocus();
+    if (_search.isNotEmpty) {
+      _search = '';
+      _reload();
+    }
+  }
+
+  // Admin swiped a ticket left: move it to the trash (with Undo).
+  Future<bool> _trash(Map<String, dynamic> t) async {
+    try {
+      await ApiClient.instance.delete('/tickets/${t['id']}');
+    } catch (e) {
+      if (mounted) showError(context, e);
+      return false;
+    }
+    if (!mounted) return true;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('${t['code']} moved to trash'),
+      action: SnackBarAction(
+        label: 'Undo',
+        onPressed: () async {
+          try {
+            await ApiClient.instance.post('/tickets/${t['id']}/restore');
+            _reload();
+          } catch (_) {}
+        },
+      ),
+    ));
+    return true;
   }
 
   Map<String, dynamic> _query(int page) => {
@@ -61,7 +119,7 @@ class _TicketsListState extends State<TicketsList> {
         if (_filter == 'review') 'status': 'done',
         if (_filter == 'completed') 'status': 'verified',
         if (_search.isNotEmpty) 'search': _search,
-        if (widget.assignedTo != null) 'assignedTo': widget.assignedTo,
+        if ((widget.assignedTo ?? _employee) != null) 'assignedTo': widget.assignedTo ?? _employee,
       };
 
   Future<void> _reload() async {
@@ -165,48 +223,90 @@ class _TicketsListState extends State<TicketsList> {
         icon: const Icon(Icons.add),
         label: const Text('New ticket'),
       ),
-      body: RefreshIndicator(
+      // Back button while searching: clear the search first (shows all tickets again).
+      body: PopScope(
+        canPop: _search.isEmpty && _searchCtl.text.isEmpty,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _clearSearch();
+        },
+        child: RefreshIndicator(
         onRefresh: _reload,
         child: ListView(
           controller: _scroll,
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
           children: [
             TextField(
-              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search title, customer, T-number', isDense: true),
+              controller: _searchCtl,
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search),
+                hintText: 'Search title, description, customer, person, T-number',
+                isDense: true,
+                suffixIcon: _searchCtl.text.isEmpty
+                    ? null
+                    : IconButton(tooltip: 'Clear search', icon: const Icon(Icons.close), onPressed: _clearSearch),
+              ),
               textInputAction: TextInputAction.search,
+              onChanged: (v) {
+                setState(() {}); // show / hide the clear button
+                _onSearch(v);
+              },
               onSubmitted: (v) {
+                _debounce?.cancel();
                 _search = v.trim();
                 _reload();
               },
             ),
-            const SizedBox(height: 8),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(children: [
-                for (final f in isAdmin
-                    ? const [('active', 'Active'), ('to_accept', 'Not accepted'), ('approval', 'To approve'), ('review', 'To review'), ('overdue', 'Overdue'), ('completed', 'Completed'), ('all', 'All')]
-                    : const [('active', 'Active'), ('to_accept', 'To accept'), ('approval', 'Waiting approval'), ('review', 'Submitted'), ('overdue', 'Overdue'), ('completed', 'Completed'), ('all', 'All')])
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      label: Text(f.$2),
-                      selected: _filter == f.$1,
-                      onSelected: (_) {
-                        _filter = f.$1;
-                        _reload();
-                      },
-                    ),
-                  ),
-                const SizedBox(width: 6),
-                ActionChip(
-                  avatar: const Icon(Icons.sort, size: 18),
-                  label: Text(_sort == 'due' ? 'By due date' : 'Latest activity'),
-                  onPressed: () {
-                    _sort = _sort == 'due' ? 'recent' : 'due';
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(
+                child: SelectField<String>(
+                  key: ValueKey('filter-$_filter'),
+                  label: 'Show',
+                  value: _filter,
+                  options: [
+                    for (final f in isAdmin
+                        ? const [('active', 'Active', Icons.play_circle_outline), ('to_accept', 'Not accepted', Icons.hourglass_top), ('approval', 'To approve', Icons.verified_user_outlined), ('review', 'To review', Icons.fact_check_outlined), ('overdue', 'Overdue', Icons.warning_amber_outlined), ('completed', 'Completed', Icons.check_circle_outline), ('all', 'All tickets', Icons.list)]
+                        : const [('active', 'Active', Icons.play_circle_outline), ('to_accept', 'To accept', Icons.hourglass_top), ('approval', 'Waiting approval', Icons.verified_user_outlined), ('review', 'Submitted', Icons.fact_check_outlined), ('overdue', 'Overdue', Icons.warning_amber_outlined), ('completed', 'Completed', Icons.check_circle_outline), ('all', 'All tickets', Icons.list)])
+                      SelectOption(f.$1, f.$2, icon: f.$3),
+                  ],
+                  onChanged: (v) {
+                    if (v == null || v == _filter) return;
+                    _filter = v;
                     _reload();
                   },
                 ),
-              ]),
+              ),
+              if (isAdmin && widget.assignedTo == null) ...[
+                const SizedBox(width: 8),
+                Expanded(
+                  child: SelectField<String>(
+                    key: ValueKey('emp-$_employee-${_people.length}'),
+                    label: 'Employee',
+                    value: _employee ?? '',
+                    options: [
+                      const SelectOption('', 'Everyone', icon: Icons.groups_outlined),
+                      for (final p in _people) SelectOption(p['id'].toString(), p['name'] as String, subtitle: p['department'] as String?),
+                    ],
+                    onChanged: (v) {
+                      final next = (v == null || v.isEmpty) ? null : v;
+                      if (next == _employee) return;
+                      _employee = next;
+                      _reload();
+                    },
+                  ),
+                ),
+              ],
+            ]),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                icon: const Icon(Icons.sort, size: 18),
+                label: Text(_sort == 'due' ? 'Sorted by due date' : 'Sorted by latest activity'),
+                onPressed: () {
+                  _sort = _sort == 'due' ? 'recent' : 'due';
+                  _reload();
+                },
+              ),
             ),
             if (_followUpsDue > 0) ...[
               const SizedBox(height: 8),
@@ -229,26 +329,55 @@ class _TicketsListState extends State<TicketsList> {
               Padding(
                 padding: const EdgeInsets.all(32),
                 child: Text(
-                  _filter == 'active' ? 'No open tickets. Tap "New ticket" to add one.' : 'No tickets here.',
+                  _search.isNotEmpty
+                      ? 'Nothing matches "$_search".'
+                      : _filter == 'active'
+                          ? 'No open tickets. Tap "New ticket" to add one.'
+                          : 'No tickets here.',
                   textAlign: TextAlign.center,
                 ),
               )
             else ...[
-              for (final t in _tickets) TicketCard(ticket: t, showAssignee: isAdmin && widget.assignedTo == null, onTap: () => _open(t['id'].toString())),
+              for (final t in _tickets)
+                isAdmin
+                    // Admin: swipe left to move to the trash.
+                    ? Dismissible(
+                        key: ValueKey('t-${t['id']}'),
+                        direction: DismissDirection.endToStart,
+                        background: Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          decoration: BoxDecoration(color: Theme.of(context).colorScheme.error, borderRadius: BorderRadius.circular(14)),
+                          alignment: Alignment.centerRight,
+                          padding: const EdgeInsets.only(right: 20),
+                          child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                            Icon(Icons.delete_outline, color: Colors.white),
+                            SizedBox(width: 6),
+                            Text('Trash', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                          ]),
+                        ),
+                        confirmDismiss: (_) => _trash(t),
+                        onDismissed: (_) => setState(() {
+                          _tickets.remove(t);
+                          _total -= 1;
+                        }),
+                        child: TicketCard(ticket: t, onTap: () => _open(t['id'].toString())),
+                      )
+                    : TicketCard(ticket: t, onTap: () => _open(t['id'].toString())),
               if (_loadingMore) const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator())),
             ],
           ],
         ),
+      ),
       ),
     );
   }
 }
 
 class TicketCard extends StatelessWidget {
-  const TicketCard({super.key, required this.ticket, required this.onTap, this.showAssignee = false});
+  const TicketCard({super.key, required this.ticket, required this.onTap, this.showAssignee = true});
   final Map<String, dynamic> ticket;
   final VoidCallback onTap;
-  final bool showAssignee;
+  final bool showAssignee; // (kept for older callers; "For" is always shown)
 
   @override
   Widget build(BuildContext context) {
@@ -258,6 +387,27 @@ class TicketCard extends StatelessWidget {
     final status = t['status'] as String?;
     final priority = t['priority'] as String?;
     final customer = t['customer'] as Map?;
+    final assignees = [
+      for (final a in (t['assignees'] as List?) ?? [if (t['assignedTo'] != null) t['assignedTo']]) Map<String, dynamic>.from(a as Map),
+    ];
+    final forNames = assignees.map((a) => a['name'] as String? ?? '').where((n) => n.isNotEmpty).join(', ');
+    final creator = t['createdBy'] as Map?;
+    // "By" only when someone gave this work to others (not their own task).
+    final byOther = creator != null && !(assignees.length == 1 && assignees.first['id'].toString() == creator['id'].toString());
+    final pending = ((t['pendingAccept'] as List?) ?? const []).length;
+    final small = theme.textTheme.bodySmall;
+    final label = small?.copyWith(color: theme.colorScheme.outline);
+
+    Widget line(IconData icon, String name, String value, {Color? color}) => Padding(
+          padding: const EdgeInsets.only(top: 3),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(icon, size: 15, color: theme.colorScheme.outline),
+            const SizedBox(width: 6),
+            SizedBox(width: 34, child: Text(name, style: label)),
+            Expanded(child: Text(value, style: small?.copyWith(fontWeight: FontWeight.w600, color: color), maxLines: 2, overflow: TextOverflow.ellipsis)),
+          ]),
+        );
+
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       clipBehavior: Clip.antiAlias, // keeps the coloured left edge inside the rounded corners
@@ -271,7 +421,7 @@ class TicketCard extends StatelessWidget {
             Row(children: [
               Icon(TicketUi.typeIcon(t['type'] as String?), size: 16, color: theme.colorScheme.outline),
               const SizedBox(width: 6),
-              Text(t['code'] as String? ?? '', style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline)),
+              Text('${t['code'] ?? ''} · ${TicketUi.typeLabel(t['type'] as String?)}', style: label),
               const Spacer(),
               if (priority == 'urgent' || priority == 'high') ...[
                 Pill(TicketUi.priorityLabel(priority), color: TicketUi.priorityColor(priority)),
@@ -280,21 +430,29 @@ class TicketCard extends StatelessWidget {
               Pill(TicketUi.statusLabel(status), color: TicketUi.statusColor(status)),
             ]),
             const SizedBox(height: 6),
-            Text(t['title'] as String? ?? '', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+            // Task name
+            Text(t['title'] as String? ?? '', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600), maxLines: 2, overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 2),
+            // Task for / assigned by
+            if (forNames.isNotEmpty) line(assignees.length > 1 ? Icons.group_outlined : Icons.person_outline, 'For', forNames),
+            if (byOther) line(Icons.send_outlined, 'By', creator?['name'] as String? ?? '—'),
             if (customer != null && [customer['name'], customer['phone']].any((v) => v is String && v.isNotEmpty))
-              Text([customer['name'], customer['phone']].whereType<String>().where((v) => v.isNotEmpty).join(' · '), style: theme.textTheme.bodySmall),
-            const SizedBox(height: 6),
-            Row(children: [
-              if (t['dueAt'] != null && TicketUi.active.contains(status))
-                Text(TicketUi.dueText(t['dueAt'] as String?, overdue: overdue),
-                    style: theme.textTheme.bodySmall?.copyWith(color: overdue ? theme.colorScheme.error : null, fontWeight: overdue ? FontWeight.w600 : null)),
-              if (t['followUpAt'] != null && TicketUi.active.contains(status)) ...[
-                const SizedBox(width: 8),
-                Icon(Icons.notifications_active_outlined, size: 14, color: theme.colorScheme.tertiary),
-              ],
-              const Spacer(),
-              if (showAssignee) Text((t['assignedTo'] as Map?)?['name'] as String? ?? '', style: theme.textTheme.bodySmall),
-            ]),
+              line(Icons.storefront_outlined, 'Cust', [customer['name'], customer['phone']].whereType<String>().where((v) => v.isNotEmpty).join(' · ')),
+            if ((t['dueAt'] != null || t['followUpAt'] != null || pending > 0) && TicketUi.active.contains(status)) ...[
+              const SizedBox(height: 6),
+              Wrap(spacing: 10, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                if (t['dueAt'] != null)
+                  Text(TicketUi.dueText(t['dueAt'] as String?, overdue: overdue),
+                      style: small?.copyWith(color: overdue ? theme.colorScheme.error : null, fontWeight: overdue ? FontWeight.w600 : null)),
+                if (t['followUpAt'] != null) Icon(Icons.notifications_active_outlined, size: 14, color: theme.colorScheme.tertiary),
+                if (pending > 0)
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    const Icon(Icons.hourglass_top, size: 14, color: Colors.orange),
+                    const SizedBox(width: 3),
+                    Text(assignees.length > 1 ? '$pending not accepted' : 'Not accepted', style: small?.copyWith(color: Colors.orange.shade800)),
+                  ]),
+              ]),
+            ],
           ]),
         ),
       ),

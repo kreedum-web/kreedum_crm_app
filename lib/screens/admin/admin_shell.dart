@@ -12,6 +12,7 @@ import '../common/library_screen.dart';
 import 'employees_tab.dart';
 import 'categories_screen.dart';
 import 'rings_screen.dart';
+import 'trash_screen.dart';
 import '../../services/categories.dart';
 
 /// Admin app: 4 tabs at the bottom (Home, Employees, Tickets, Settings).
@@ -111,6 +112,13 @@ class _AdminSettingsTiles extends StatelessWidget {
           subtitle: const Text('Links, QR codes, equipment photos, PDFs for staff'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LibraryScreen())),
+        ),
+        ListTile(
+          leading: const Icon(Icons.delete_outline),
+          title: const Text('Trash'),
+          subtitle: const Text('Deleted tickets: restore or delete for good'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TrashScreen())),
         ),
         ListTile(
           leading: const Icon(Icons.folder_outlined),

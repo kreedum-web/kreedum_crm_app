@@ -7,13 +7,14 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/api_client.dart';
 import '../../core/ticket_ui.dart';
 import '../../state/auth_provider.dart';
-import '../../widgets/select_field.dart';
 import '../../widgets/ui.dart';
 import '../common/library_screen.dart';
 import '../../services/task_alarm.dart';
 import 'attach_photo.dart';
 import 'ticket_form_screen.dart';
 import '../admin/rings_screen.dart';
+import '../../services/contact_picker.dart';
+import '../../widgets/people_picker.dart';
 
 /// One ticket: details, actions (status, follow-up), the full timeline, and a
 /// comment box at the bottom. GET /api/tickets/:id
@@ -138,7 +139,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
       '*${t['code']} · ${t['title']}*',
       'Status: ${TicketUi.statusLabel(t['status'] as String?)}',
       'Type: ${TicketUi.typeLabel(t['type'] as String?)} · Priority: ${TicketUi.priorityLabel(t['priority'] as String?)}',
-      'Assigned to: ${(t['assignedTo'] as Map?)?['name'] ?? '—'}',
+      'Assigned to: ${_names(t)}',
       'Created by: ${(t['createdBy'] as Map?)?['name'] ?? '—'}',
       if (t['dueAt'] != null) 'Due: ${f.format(DateTime.parse(t['dueAt'] as String).toLocal())}',
       if (_has(customer['name']) || _has(customer['phone']))
@@ -162,20 +163,40 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
     }
   }
 
+  // Admin: move to the trash (restore from Settings → Trash).
+  Future<void> _trash() async {
+    if (!await confirm(context,
+        title: 'Move ${_ticket!['code']} to trash?',
+        message: 'It disappears for everyone. You can restore it from Settings → Trash, '
+            'or it is deleted for good automatically after the set number of days.',
+        confirmText: 'Move to trash',
+        danger: true)) {
+      return;
+    }
+    try {
+      final res = await ApiClient.instance.delete('/tickets/$_id');
+      if (!mounted) return;
+      showMessage(context, res['message'] as String? ?? 'Moved to trash');
+      Navigator.pop(context, 'trashed');
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
   Future<void> _approve() async {
-    final res = await showModalBottomSheet<Map<String, String?>>(
+    final res = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _ApproveSheet(currentAssignee: (_ticket!['assignedTo'] as Map?)?['id']?.toString()),
+      builder: (_) => _ApproveSheet(current: _assigneeIds(_ticket!)),
     );
     if (res == null) return;
     try {
       await ApiClient.instance.post('/tickets/$_id/approve', {
-        if (res['assignedTo'] != null) 'assignedTo': res['assignedTo'],
-        if ((res['note'] ?? '').isNotEmpty) 'note': res['note'],
+        if (res['assignees'] != null) 'assignees': res['assignees'],
+        if ((res['note'] as String? ?? '').isNotEmpty) 'note': res['note'],
       });
-      if (mounted) showMessage(context, 'Approved. The assignee has been notified.');
+      if (mounted) showMessage(context, 'Approved. Everyone assigned has been notified.');
       _load();
     } catch (e) {
       if (mounted) showError(context, e);
@@ -245,14 +266,16 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
         title: Text(t['code'] as String? ?? 'Ticket'),
         actions: [
           // Admin: make the assignee's phone ring with the alarm (a reminder about this ticket).
-          if (me.isAdmin && active && (t['assignedTo'] as Map?)?['id']?.toString() != me.id)
+          if (me.isAdmin && active && _assigneeIds(t).any((id) => id != me.id))
             IconButton(
               tooltip: 'Ring reminder',
               icon: const Icon(Icons.notifications_active_outlined),
-              onPressed: () => sendRing(context, ticketId: _id, who: (((t['assignedTo'] as Map?)?['name'] as String?) ?? 'assignee').split(' ').first),
+              onPressed: () => sendRing(context, ticketId: _id, who: _assigneeIds(t).length > 1 ? 'everyone on this ticket' : _names(t).split(' ').first),
             ),
           IconButton(tooltip: 'Share', icon: const Icon(Icons.share_outlined), onPressed: _share),
           if (me.isAdmin) IconButton(tooltip: 'Edit', icon: const Icon(Icons.edit_outlined), onPressed: _edit),
+          if (me.isAdmin)
+            IconButton(tooltip: 'Move to trash', icon: const Icon(Icons.delete_outline), onPressed: _trash),
         ],
       ),
       body: RefreshIndicator(
@@ -273,7 +296,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
           const SizedBox(height: 12),
           Card(
             child: Column(children: [
-              _Info(icon: Icons.person_outline, label: 'Assigned to', value: (t['assignedTo'] as Map?)?['name'] as String? ?? '—'),
+              _AssigneesRow(ticket: t),
               _Info(icon: Icons.edit_note, label: 'Created by', value: '${(t['createdBy'] as Map?)?['name'] ?? '—'} · ${_date(t['createdAt'] as String?)}'),
               if (t['dueAt'] != null)
                 _Info(
@@ -374,6 +397,18 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
                     },
                   ),
                   IconButton(
+                    tooltip: 'Insert a contact',
+                    icon: const Icon(Icons.contacts_outlined),
+                    onPressed: () async {
+                      final c = await ContactPicker.pick();
+                      if (c == null) return;
+                      final text = '${c.name.isNotEmpty ? '${c.name}: ' : ''}${c.phone}';
+                      final cur = _comment.text;
+                      _comment.text = cur.isEmpty ? text : '$cur\n$text';
+                      _comment.selection = TextSelection.collapsed(offset: _comment.text.length);
+                    },
+                  ),
+                  IconButton(
                     tooltip: 'Insert quick link',
                     icon: const Icon(Icons.link),
                     onPressed: () async {
@@ -435,10 +470,14 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
     }
 
     final rejection = _timeline.lastWhere((a) => a['kind'] == 'rejected', orElse: () => const {})['text'] as String?;
-    final assigneeId = (t['assignedTo'] as Map?)?['id']?.toString();
-    final awaitingAccept = t['awaitingAccept'] == true;
+    final pending = [for (final id in (t['pendingAccept'] as List?) ?? const []) id.toString()];
+    final iMustAccept = pending.contains(myId);
+    final othersPending = [
+      for (final p in _assigneesOf(t))
+        if (pending.contains(p['id'].toString()) && p['id'].toString() != myId) p['name'] as String? ?? '',
+    ];
     return [
-      if (awaitingAccept && assigneeId == myId)
+      if (iMustAccept)
         card(
           color: theme.colorScheme.error,
           icon: Icons.alarm,
@@ -451,11 +490,11 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
             ),
           ],
         ),
-      if (awaitingAccept && assigneeId != myId)
+      if (othersPending.isNotEmpty)
         card(
           color: theme.colorScheme.tertiary,
           icon: Icons.hourglass_top,
-          title: 'Not accepted yet by ${(t['assignedTo'] as Map?)?['name'] ?? 'the assignee'}',
+          title: 'Not accepted yet by ${othersPending.join(', ')}',
           subtitle: 'Their phone rings every few minutes until they accept.',
         ),
       if (status == 'pending_approval' && isAdmin)
@@ -506,8 +545,8 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
 
 /// Admin approval: optionally change who does the work, plus an optional note.
 class _ApproveSheet extends StatefulWidget {
-  const _ApproveSheet({required this.currentAssignee});
-  final String? currentAssignee;
+  const _ApproveSheet({required this.current});
+  final List<String> current;
 
   @override
   State<_ApproveSheet> createState() => _ApproveSheetState();
@@ -515,13 +554,12 @@ class _ApproveSheet extends StatefulWidget {
 
 class _ApproveSheetState extends State<_ApproveSheet> {
   List<Map<String, dynamic>> _people = [];
-  String? _assignee;
+  late List<String> _assignees = [...widget.current];
   final _note = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    _assignee = widget.currentAssignee;
     ApiClient.instance.get('/people').then((res) {
       if (mounted) setState(() => _people = List<Map<String, dynamic>>.from(res['people'] as List));
     }).catchError((_) {});
@@ -540,21 +578,23 @@ class _ApproveSheetState extends State<_ApproveSheet> {
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text('Approve ticket', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 14),
-        SelectField<String>(
+        PeoplePickerField(
+          key: ValueKey('approve-${_people.length}'),
           label: 'Assigned to',
-          value: _people.any((p) => p['id'].toString() == _assignee) ? _assignee : null,
-          hint: _people.isEmpty ? 'Loading…' : 'Choose person',
-          options: [for (final p in _people) SelectOption(p['id'].toString(), p['name'] as String, subtitle: p['department'] as String?)],
-          onChanged: (v) => setState(() => _assignee = v),
+          people: _people,
+          value: _assignees,
+          onChanged: (v) => setState(() => _assignees = v),
         ),
         const SizedBox(height: 12),
         TextField(controller: _note, decoration: const InputDecoration(labelText: 'Note (optional)')),
         const SizedBox(height: 16),
         FilledButton(
-          onPressed: () => Navigator.pop(context, <String, String?>{
-            'assignedTo': _assignee != widget.currentAssignee ? _assignee : null,
-            'note': _note.text.trim(),
-          }),
+          onPressed: _assignees.isEmpty
+              ? null
+              : () => Navigator.pop(context, <String, dynamic>{
+                    'assignees': _sameSet(_assignees, widget.current) ? null : _assignees,
+                    'note': _note.text.trim(),
+                  }),
           child: const Text('Approve'),
         ),
       ]),
@@ -617,7 +657,7 @@ class _TimelineItem extends StatelessWidget {
                 : '$who: ${TicketUi.statusLabel(from)} → ${TicketUi.statusLabel(to)}';
         icon = Icons.swap_horiz;
       case 'assigned':
-        headline = '$who reassigned it from ${from ?? '—'} to ${to ?? '—'}';
+        headline = '$who changed who it\'s for: ${from ?? '—'} → ${to ?? '—'}';
         icon = Icons.person_outline;
       case 'priority':
         headline = '$who changed priority: ${TicketUi.priorityLabel(from)} → ${TicketUi.priorityLabel(to)}';
@@ -625,6 +665,12 @@ class _TimelineItem extends StatelessWidget {
       case 'due':
         headline = to == null ? '$who removed the due date' : '$who set due ${_when(to)}';
         icon = Icons.event_outlined;
+      case 'trashed':
+        headline = '$who moved it to the trash';
+        icon = Icons.delete_outline;
+      case 'restored':
+        headline = '$who restored it from the trash';
+        icon = Icons.restore_from_trash_outlined;
       case 'accepted':
         headline = '$who accepted the task';
         icon = Icons.thumb_up_alt_outlined;
@@ -647,7 +693,10 @@ class _TimelineItem extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        CircleAvatar(radius: 14, backgroundColor: theme.colorScheme.primaryContainer, child: Icon(icon, size: 16, color: theme.colorScheme.primary)),
+        // Comments show the person's photo; other events show an icon.
+        kind == 'comment'
+            ? PersonAvatar(name: (a['by'] as Map?)?['name'] as String? ?? '?', photoUrl: (a['by'] as Map?)?['photoUrl'] as String?, radius: 15)
+            : CircleAvatar(radius: 14, backgroundColor: theme.colorScheme.primaryContainer, child: Icon(icon, size: 16, color: theme.colorScheme.primary)),
         const SizedBox(width: 10),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -793,3 +842,42 @@ class _StatusSheetState extends State<_StatusSheet> {
 
 bool _has(Object? v) => v is String && v.trim().isNotEmpty;
 String _digits(String phone) => phone.replaceAll(RegExp(r'[^0-9+]'), '');
+
+// ---- helpers for one or more assignees ----------------------------------------
+
+List<Map<String, dynamic>> _assigneesOf(Map t) => [
+      for (final a in (t['assignees'] as List?) ?? [if (t['assignedTo'] != null) t['assignedTo']]) Map<String, dynamic>.from(a as Map),
+    ];
+List<String> _assigneeIds(Map t) => [for (final p in _assigneesOf(t)) p['id'].toString()];
+String _names(Map t) {
+  final n = [for (final p in _assigneesOf(t)) p['name'] as String? ?? ''].where((s) => s.isNotEmpty).join(', ');
+  return n.isEmpty ? '—' : n;
+}
+bool _sameSet(List<String> a, List<String> b) => a.length == b.length && a.toSet().containsAll(b);
+
+/// "Assigned to" with each person's photo, and a tick for who has accepted.
+class _AssigneesRow extends StatelessWidget {
+  const _AssigneesRow({required this.ticket});
+  final Map<String, dynamic> ticket;
+
+  @override
+  Widget build(BuildContext context) {
+    final people = _assigneesOf(ticket);
+    final pending = [for (final id in (ticket['pendingAccept'] as List?) ?? const []) id.toString()];
+    return ListTile(
+      dense: true,
+      leading: const Icon(Icons.group_outlined),
+      subtitle: Text(people.length > 1 ? 'Assigned to (${people.length})' : 'Assigned to'),
+      title: Wrap(spacing: 10, runSpacing: 6, children: [
+        for (final p in people)
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            PersonAvatar(name: p['name'] as String? ?? '?', photoUrl: p['photoUrl'] as String?, radius: 11),
+            const SizedBox(width: 5),
+            Text(p['name'] as String? ?? '—', style: const TextStyle(fontWeight: FontWeight.w500)),
+            if (pending.contains(p['id'].toString()))
+              const Padding(padding: EdgeInsets.only(left: 3), child: Icon(Icons.hourglass_top, size: 14, color: Colors.orange)),
+          ]),
+      ]),
+    );
+  }
+}

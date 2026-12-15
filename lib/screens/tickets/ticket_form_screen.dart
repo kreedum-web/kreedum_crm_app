@@ -10,6 +10,8 @@ import '../../widgets/select_field.dart';
 import '../../widgets/ui.dart';
 import 'attach_photo.dart';
 import '../../services/categories.dart';
+import '../../services/contact_picker.dart';
+import '../../widgets/people_picker.dart';
 
 /// Create a ticket (anyone) or edit one (admin, pass [existing]).
 /// When creating, pops the new ticket's id; when editing, pops 'saved'.
@@ -30,7 +32,7 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
   late final TextEditingController _customerPhone;
   String _type = 'task';
   String _priority = 'medium';
-  String? _assignee;
+  List<String> _assignees = []; // one or more people
   DateTime? _due;
   final List<Map<String, dynamic>> _attachments = [];
   List<Map<String, dynamic>> _people = [];
@@ -56,7 +58,10 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
     _customerPhone = TextEditingController(text: customer['phone'] as String? ?? '');
     _type = e['type'] as String? ?? 'task';
     _priority = e['priority'] as String? ?? 'medium';
-    _assignee = (e['assignedTo'] as Map?)?['id']?.toString() ?? widget.presetAssigneeId;
+    _assignees = [
+      for (final a in (e['assignees'] as List?) ?? [if (e['assignedTo'] != null) e['assignedTo']]) (a as Map)['id'].toString(),
+    ];
+    if (_assignees.isEmpty && widget.presetAssigneeId != null) _assignees = [widget.presetAssigneeId!];
     _due = e['dueAt'] != null ? DateTime.parse(e['dueAt'] as String).toLocal() : null;
     _loadPeople();
     _loadTypes();
@@ -83,11 +88,21 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
   /// ticket (for themselves or a colleague) waits for admin approval.
   Future<void> _loadPeople() async {
     final me = context.read<AuthProvider>().user!;
-    _assignee ??= me.id;
+    if (_assignees.isEmpty) _assignees = [me.id];
     try {
       final res = await ApiClient.instance.get('/people');
       setState(() => _people = List<Map<String, dynamic>>.from(res['people'] as List));
     } catch (_) {/* picker stays empty; server defaults to me */}
+  }
+
+  // Fill customer name + phone from the phone's contacts.
+  Future<void> _pickContact() async {
+    final c = await ContactPicker.pick();
+    if (c == null) return;
+    setState(() {
+      if (c.name.isNotEmpty) _customerName.text = c.name;
+      _customerPhone.text = c.phone10;
+    });
   }
 
   Future<void> _pickDue() async {
@@ -112,7 +127,7 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     final me = context.read<AuthProvider>().user!;
-    if (!_isEdit && _assignee == null) {
+    if (_assignees.isEmpty) {
       showMessage(context, 'Choose who this ticket is for');
       return;
     }
@@ -132,7 +147,7 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
           'description': _description.text.trim(),
           'type': _type,
           'priority': _priority,
-          if (_assignee != null) 'assignedTo': _assignee,
+          if (me.isAdmin) 'assignees': _assignees,
           // Only send the due date if it changed (null clears it).
           if (_dueChanged) 'dueAt': _due?.toUtc().toIso8601String(),
           if (customerChanged) 'customer': {'name': _customerName.text.trim(), 'phone': _customerPhone.text.trim()},
@@ -144,7 +159,7 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
           if (_description.text.trim().isNotEmpty) 'description': _description.text.trim(),
           'type': _type,
           'priority': _priority,
-          if (_assignee != null) 'assignedTo': _assignee,
+          'assignees': _assignees,
           if (_due != null) 'dueAt': _due!.toUtc().toIso8601String(),
           if (customer.isNotEmpty) 'customer': customer,
           'attachments': _attachments,
@@ -205,20 +220,19 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
           ),
           if (me.isAdmin || !_isEdit) ...[
             gap,
-            SelectField<String>(
+            PeoplePickerField(
+              key: ValueKey('people-${_people.length}'),
               label: 'Assign to *',
-              value: _people.any((p) => p['id'].toString() == _assignee) ? _assignee : null,
-              hint: _people.isEmpty ? 'Loading…' : 'Choose person',
-              options: [
-                for (final p in _people)
-                  SelectOption(
-                    p['id'].toString(),
-                    p['id'].toString() == me.id ? '${p['name']} (me)' : p['name'] as String,
-                    subtitle: p['department'] as String?,
-                  ),
-              ],
-              onChanged: (v) => setState(() => _assignee = v),
+              people: _people,
+              value: _assignees,
+              meId: me.id,
+              onChanged: (v) => setState(() => _assignees = v),
             ),
+            if (_assignees.length > 1)
+              Padding(
+                padding: const EdgeInsets.only(top: 4, left: 4),
+                child: Text('Each person must accept it. Any of them can update the status.', style: theme.textTheme.bodySmall),
+              ),
           ],
           gap,
           InkWell(
@@ -249,7 +263,11 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
             controller: _customerPhone,
             keyboardType: TextInputType.phone,
             inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9+ -]')), LengthLimitingTextInputFormatter(16)],
-            decoration: const InputDecoration(labelText: 'Customer phone', prefixIcon: Icon(Icons.phone_outlined)),
+            decoration: InputDecoration(
+              labelText: 'Customer phone',
+              prefixIcon: const Icon(Icons.phone_outlined),
+              suffixIcon: IconButton(tooltip: 'Pick from contacts', icon: const Icon(Icons.contacts_outlined), onPressed: _pickContact),
+            ),
             // Empty is fine; if typed, it must look like a phone number.
             validator: (v) {
               final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
