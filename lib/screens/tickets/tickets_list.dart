@@ -95,6 +95,9 @@ class _TicketsListState extends State<TicketsList> {
     if (!mounted) return true;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text('${t['code']} moved to trash'),
+      duration: const Duration(seconds: 5),
+      persist: false, // close by itself even though it has an Undo button
+      dismissDirection: DismissDirection.horizontal,
       action: SnackBarAction(
         label: 'Undo',
         onPressed: () async {
@@ -114,6 +117,7 @@ class _TicketsListState extends State<TicketsList> {
         'sort': _sort,
         if (_filter == 'active') 'status': 'active',
         if (_filter == 'overdue') 'overdue': 'true',
+        if (_filter == 'due_today') 'dueToday': 'true',
         if (_filter == 'approval') 'status': 'pending_approval',
         if (_filter == 'to_accept') 'status': 'to_accept',
         if (_filter == 'review') 'status': 'done',
@@ -265,8 +269,8 @@ class _TicketsListState extends State<TicketsList> {
                   value: _filter,
                   options: [
                     for (final f in isAdmin
-                        ? const [('active', 'Active', Icons.play_circle_outline), ('to_accept', 'Not accepted', Icons.hourglass_top), ('approval', 'To approve', Icons.verified_user_outlined), ('review', 'To review', Icons.fact_check_outlined), ('overdue', 'Overdue', Icons.warning_amber_outlined), ('completed', 'Completed', Icons.check_circle_outline), ('all', 'All tickets', Icons.list)]
-                        : const [('active', 'Active', Icons.play_circle_outline), ('to_accept', 'To accept', Icons.hourglass_top), ('approval', 'Waiting approval', Icons.verified_user_outlined), ('review', 'Submitted', Icons.fact_check_outlined), ('overdue', 'Overdue', Icons.warning_amber_outlined), ('completed', 'Completed', Icons.check_circle_outline), ('all', 'All tickets', Icons.list)])
+                        ? const [('active', 'Active', Icons.play_circle_outline), ('to_accept', 'Not accepted', Icons.hourglass_top), ('approval', 'To approve', Icons.verified_user_outlined), ('review', 'To review', Icons.fact_check_outlined), ('overdue', 'Overdue', Icons.warning_amber_outlined), ('due_today', 'Due today', Icons.today_outlined), ('completed', 'Completed', Icons.check_circle_outline), ('all', 'All tickets', Icons.list)]
+                        : const [('active', 'Active', Icons.play_circle_outline), ('to_accept', 'To accept', Icons.hourglass_top), ('approval', 'Waiting approval', Icons.verified_user_outlined), ('review', 'Submitted', Icons.fact_check_outlined), ('overdue', 'Overdue', Icons.warning_amber_outlined), ('due_today', 'Due today', Icons.today_outlined), ('completed', 'Completed', Icons.check_circle_outline), ('all', 'All tickets', Icons.list)])
                       SelectOption(f.$1, f.$2, icon: f.$3),
                   ],
                   onChanged: (v) {

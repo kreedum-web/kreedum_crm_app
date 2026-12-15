@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../core/api_client.dart';
 import 'notification_router.dart';
 import 'task_alarm.dart';
+import '../widgets/in_app_banner.dart';
 
 /// Used to show a banner at the bottom of any screen (see main.dart).
 final GlobalKey<ScaffoldMessengerState> messengerKey = GlobalKey<ScaffoldMessengerState>();
@@ -79,19 +80,15 @@ class PushService {
       }
       final n = message.notification;
       if (n == null) return;
-      messengerKey.currentState?.showSnackBar(SnackBar(
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 5),
-        action: SnackBarAction(label: 'Open', onPressed: () => openFromNotificationData(message.data)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(n.title ?? '', style: const TextStyle(fontWeight: FontWeight.w600)),
-            if ((n.body ?? '').isNotEmpty) Text(n.body!),
-          ],
-        ),
-      ));
+      // Banner at the top: closes by itself, swipe to close, tap to open.
+      final overlay = navigatorKey.currentState?.overlay;
+      if (overlay == null) return;
+      InAppBanner.show(
+        overlay,
+        title: n.title ?? 'Notification',
+        body: n.body,
+        onTap: () => openFromNotificationData(message.data),
+      );
     });
   }
 

@@ -4,6 +4,7 @@ import '../../core/api_client.dart';
 import '../../core/theme.dart';
 import '../tickets/tickets_list.dart';
 import 'pending_requests_screen.dart';
+import 'today_list_screen.dart';
 
 /// Admin Home: today's attendance at a glance, things waiting for approval,
 /// and ticket numbers. Data from GET /api/dashboard.
@@ -41,6 +42,12 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
       context,
       MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: Text(title)), body: TicketsList(initialFilter: filter))),
     );
+    _load();
+  }
+
+  // Who is present / late / … today.
+  Future<void> _openToday(String title, Set<String> statuses) async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => TodayListScreen(title: title, statuses: statuses)));
     _load();
   }
 
@@ -87,12 +94,12 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
             crossAxisSpacing: 8,
             childAspectRatio: 1.25,
             children: [
-              _Stat(label: 'Present', value: c('present'), color: AppTheme.present),
-              _Stat(label: 'Late', value: c('late'), color: AppTheme.late),
-              _Stat(label: 'Half day', value: c('half_day'), color: AppTheme.halfDay),
-              _Stat(label: 'Not in yet', value: c('not_checked_in'), color: AppTheme.absent),
-              _Stat(label: 'On leave', value: c('leave'), color: AppTheme.leave),
-              _Stat(label: 'Off', value: c('weekly_off') + c('holiday'), color: AppTheme.off),
+              _Stat(label: 'Present', value: c('present'), color: AppTheme.present, onTap: () => _openToday('Present today', {'present'})),
+              _Stat(label: 'Late', value: c('late'), color: AppTheme.late, onTap: () => _openToday('Late today', {'late'})),
+              _Stat(label: 'Half day', value: c('half_day'), color: AppTheme.halfDay, onTap: () => _openToday('Half day today', {'half_day'})),
+              _Stat(label: 'Not in yet', value: c('not_checked_in'), color: AppTheme.absent, onTap: () => _openToday('Not checked in yet', {'not_checked_in', 'absent'})),
+              _Stat(label: 'On leave', value: c('leave'), color: AppTheme.leave, onTap: () => _openToday('On leave today', {'leave'})),
+              _Stat(label: 'Off', value: c('weekly_off') + c('holiday'), color: AppTheme.off, onTap: () => _openToday('Off today', {'weekly_off', 'holiday'})),
             ],
           ),
           const SizedBox(height: 20),
@@ -112,10 +119,11 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
           const SizedBox(height: 8),
           Card(
             child: Column(children: [
-              _Row(icon: Icons.warning_amber_rounded, label: 'Overdue', value: tickets['overdue'] as int, alert: true),
-              _Row(icon: Icons.today_outlined, label: 'Due today', value: tickets['dueToday'] as int),
-              _Row(icon: Icons.pending_actions_outlined, label: 'Open (all active)', value: tickets['active'] as int),
-              _Row(icon: Icons.task_alt, label: 'Completed (last 7 days)', value: (tickets['doneLast7Days'] as int?) ?? 0),
+              _Row(icon: Icons.warning_amber_rounded, label: 'Overdue', value: tickets['overdue'] as int, alert: true, onTap: () => _openTickets('overdue', 'Overdue tickets')),
+              _Row(icon: Icons.today_outlined, label: 'Due today', value: tickets['dueToday'] as int, onTap: () => _openTickets('due_today', 'Due today')),
+              _Row(icon: Icons.hourglass_top, label: 'Not accepted yet', value: (tickets['toAccept'] as int?) ?? 0, onTap: () => _openTickets('to_accept', 'Not accepted yet')),
+              _Row(icon: Icons.pending_actions_outlined, label: 'Open (all active)', value: tickets['active'] as int, onTap: () => _openTickets('active', 'Open tickets')),
+              _Row(icon: Icons.task_alt, label: 'Completed (last 7 days)', value: (tickets['doneLast7Days'] as int?) ?? 0, onTap: () => _openTickets('completed', 'Completed tickets')),
             ]),
           ),
         ],
@@ -125,20 +133,33 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
 }
 
 class _Stat extends StatelessWidget {
-  const _Stat({required this.label, required this.value, required this.color});
+  const _Stat({required this.label, required this.value, required this.color, this.onTap});
   final String label;
   final int value;
   final Color color;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border(left: BorderSide(color: color, width: 4))),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
-        Text('$value', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
-        Text(label, style: Theme.of(context).textTheme.bodySmall),
-      ]),
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(border: Border(left: BorderSide(color: color, width: 4))),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+            Row(children: [
+              Text('$value', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
+              const Spacer(),
+              if (onTap != null) Icon(Icons.chevron_right, size: 18, color: Theme.of(context).colorScheme.outline),
+            ]),
+            Text(label, style: Theme.of(context).textTheme.bodySmall),
+          ]),
+        ),
+      ),
     );
   }
 }
@@ -159,8 +180,10 @@ class _Row extends StatelessWidget {
       onTap: onTap,
       leading: Icon(icon, color: highlight ? scheme.error : null),
       title: Text(label),
-      trailing: Text('$value',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: highlight ? scheme.error : null)),
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        Text('$value', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: highlight ? scheme.error : null)),
+        if (onTap != null) ...[const SizedBox(width: 4), Icon(Icons.chevron_right, color: scheme.outline)],
+      ]),
     );
   }
 }

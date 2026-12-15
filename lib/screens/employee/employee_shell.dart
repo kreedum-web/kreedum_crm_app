@@ -31,8 +31,14 @@ class _EmployeeShellState extends State<EmployeeShell> {
 
     return Scaffold(
       appBar: AppBar(
-        leading: const Padding(padding: EdgeInsets.all(10), child: AppLogo(size: 36)),
-        title: Text(_titles[_tab]),
+        // Logo and heading in one row so they line up.
+        automaticallyImplyLeading: false,
+        titleSpacing: 16,
+        title: Row(children: [
+          const AppLogo(size: 30),
+          const SizedBox(width: 12),
+          Expanded(child: Text(_titles[_tab], overflow: TextOverflow.ellipsis)),
+        ]),
         actions: const [NotificationBell()],
       ),
       // IndexedStack keeps each tab's state when you switch between them.

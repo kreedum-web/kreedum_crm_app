@@ -20,6 +20,8 @@ class AppTheme {
     return ThemeData(
       colorScheme: scheme,
       useMaterial3: true,
+      // Small messages at the bottom: swipe left or right to close them.
+      snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating, dismissDirection: DismissDirection.horizontal),
       scaffoldBackgroundColor: const Color(0xFFF7F7F5),
       appBarTheme: const AppBarTheme(centerTitle: false, scrolledUnderElevation: 0),
       inputDecorationTheme: InputDecorationTheme(

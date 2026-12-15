@@ -29,6 +29,8 @@ Future<void> sendRing(BuildContext context, {String? ticketId, List<String>? use
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(res['message'] as String? ?? 'Ringing'),
       duration: const Duration(seconds: 6),
+      persist: false, // close by itself even though it has a button
+      dismissDirection: DismissDirection.horizontal,
       action: SnackBarAction(
         label: 'Who saw it',
         onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => RingStatusScreen(ringId: ringId))),
