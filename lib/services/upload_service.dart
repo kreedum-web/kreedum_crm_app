@@ -24,6 +24,11 @@ class UploadService {
     return _upload(await MultipartFile.fromFile(filePath, filename: 'photo.jpg'), purpose, forUserId: forUserId);
   }
 
+  /// Any file from its path, e.g. a voice note: purpose 'voice' (uploaded as Cloudinary "video").
+  static Future<String> uploadFile(String filePath, {required String purpose, required String filename}) async {
+    return _upload(await MultipartFile.fromFile(filePath, filename: filename), purpose);
+  }
+
   /// PDFs (and other files) from their bytes. [purpose]: 'document' (ticket PDFs) or 'library_doc'.
   /// Cloudinary's free plan allows up to 10 MB per file.
   static Future<String> uploadBytes(Uint8List bytes, {required String filename, required String purpose}) async {

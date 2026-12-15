@@ -15,6 +15,7 @@ import 'ticket_form_screen.dart';
 import '../admin/rings_screen.dart';
 import '../../services/contact_picker.dart';
 import '../../widgets/people_picker.dart';
+import '../../widgets/voice_note.dart';
 
 /// One ticket: details, actions (status, follow-up), the full timeline, and a
 /// comment box at the bottom. GET /api/tickets/:id
@@ -85,6 +86,19 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
     }
   }
 
+  // A voice note is sent as its own reply as soon as it's recorded.
+  Future<void> _sendVoice(Map<String, dynamic> voice) async {
+    setState(() => _sending = true);
+    try {
+      await ApiClient.instance.post('/tickets/$_id/comments', {'text': '', 'attachments': [voice]});
+      await _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
   Future<void> _changeStatus() async {
     final isAdmin = context.read<AuthProvider>().user!.isAdmin;
     final options = TicketUi.nextStatuses(_ticket!['status'] as String, isAdmin: isAdmin);
@@ -134,7 +148,9 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
     final t = _ticket!;
     final f = DateFormat('d MMM yyyy, h:mm a');
     final customer = (t['customer'] as Map?) ?? {};
-    final files = List<Map<String, dynamic>>.from((t['attachments'] as List?) ?? []);
+    final files = [
+      for (final a in (t['attachments'] as List?) ?? []) if ((a as Map)['type'] != 'audio' && a['url'] != null) Map<String, dynamic>.from(a),
+    ];
     final lines = <String>[
       '*${t['code']} · ${t['title']}*',
       'Status: ${TicketUi.statusLabel(t['status'] as String?)}',
@@ -347,6 +363,8 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
           if (attachments.isNotEmpty) ...[
             const SizedBox(height: 8),
             AttachmentStrip(attachments: attachments),
+            for (final v in attachments.where((a) => a['type'] == 'audio'))
+              Padding(padding: const EdgeInsets.only(top: 6), child: VoiceNotePlayer(attachment: v, ticketId: _id)),
           ],
           const SizedBox(height: 12),
           ..._stageCards(context, t, me.isAdmin, me.id),
@@ -369,7 +387,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
           const SizedBox(height: 20),
           Text('Timeline', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
           const SizedBox(height: 6),
-          for (final a in _timeline) _TimelineItem(activity: a, isMe: (a['by'] as Map?)?['id']?.toString() == me.id),
+          for (final a in _timeline) _TimelineItem(activity: a, ticketId: _id, isMe: (a['by'] as Map?)?['id']?.toString() == me.id),
         ]),
       ),
       // Comment box, stays above the keyboard.
@@ -426,15 +444,20 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
                       maxLines: 4,
                       textCapitalization: TextCapitalization.sentences,
                       decoration: const InputDecoration(hintText: 'Write a comment…', isDense: true),
+                      onChanged: (_) => setState(() {}), // swaps 🎤 and Send
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Send',
-                    icon: _sending
-                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                        : Icon(Icons.send, color: theme.colorScheme.primary),
-                    onPressed: _sending ? null : _sendComment,
-                  ),
+                  // Nothing typed: hold 🎤 for a voice note. Otherwise: Send.
+                  if (_comment.text.trim().isEmpty && _commentPhotos.isEmpty && !_sending)
+                    VoiceRecordButton(onRecorded: _sendVoice)
+                  else
+                    IconButton(
+                      tooltip: 'Send',
+                      icon: _sending
+                          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                          : Icon(Icons.send, color: theme.colorScheme.primary),
+                      onPressed: _sending ? null : _sendComment,
+                    ),
                 ]),
               ]),
             ),
@@ -623,8 +646,9 @@ class _Info extends StatelessWidget {
 
 /// One line of the timeline: who did what, when.
 class _TimelineItem extends StatelessWidget {
-  const _TimelineItem({required this.activity, required this.isMe});
+  const _TimelineItem({required this.activity, required this.isMe, required this.ticketId});
   final Map<String, dynamic> activity;
+  final String ticketId;
   final bool isMe;
 
   String _when(String? iso) => iso == null ? '' : DateFormat('d MMM, h:mm a').format(DateTime.parse(iso).toLocal());
@@ -709,6 +733,8 @@ class _TimelineItem extends StatelessWidget {
                 child: SelectableText(body),
               ),
             if (photos.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: AttachmentStrip(attachments: photos, size: 64)),
+            for (final v in photos.where((p) => p['type'] == 'audio'))
+              Padding(padding: const EdgeInsets.only(top: 6), child: VoiceNotePlayer(attachment: v, ticketId: ticketId)),
             const SizedBox(height: 2),
             Text(_when(a['at'] as String?), style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline)),
           ]),

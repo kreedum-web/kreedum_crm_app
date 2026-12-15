@@ -12,6 +12,7 @@ import 'attach_photo.dart';
 import '../../services/categories.dart';
 import '../../services/contact_picker.dart';
 import '../../widgets/people_picker.dart';
+import '../../widgets/voice_note.dart';
 
 /// Create a ticket (anyone) or edit one (admin, pass [existing]).
 /// When creating, pops the new ticket's id; when editing, pops 'saved'.
@@ -278,11 +279,19 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
           if (!_isEdit) ...[
             gap,
             Row(children: [
-              Text('Photos & PDFs', style: theme.textTheme.titleSmall),
+              Text('Photos, PDFs & voice note', style: theme.textTheme.titleSmall),
               const Spacer(),
               TextButton.icon(onPressed: _addPhoto, icon: const Icon(Icons.attach_file), label: const Text('Attach')),
+              // Hold to record a voice note for this ticket.
+              if (!_attachments.any((a) => a['type'] == 'audio'))
+                VoiceRecordButton(onRecorded: (v) async => setState(() => _attachments.add(v))),
             ]),
             AttachmentStrip(attachments: _attachments, onRemove: (i) => setState(() => _attachments.removeAt(i))),
+            for (final v in _attachments.where((a) => a['type'] == 'audio').toList())
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: VoiceNotePlayer(attachment: v, onRemove: () => setState(() => _attachments.remove(v))),
+              ),
           ],
           if (!_isEdit && !me.isAdmin) ...[
             const SizedBox(height: 16),

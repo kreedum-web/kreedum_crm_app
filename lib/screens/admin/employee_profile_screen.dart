@@ -12,6 +12,7 @@ import '../common/gov_id_photo.dart';
 import '../tickets/tickets_list.dart';
 import 'employee_form_screen.dart';
 import 'rings_screen.dart';
+import '../common/profile_photo.dart';
 
 /// Admin: everything about one person. Data from GET /api/employees/:id/overview.
 class EmployeeProfileScreen extends StatefulWidget {
@@ -203,7 +204,28 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen> {
           children: [
             // Header
             Row(children: [
-              PersonAvatar(name: emp['name'] as String, photoUrl: emp['photoUrl'] as String?, radius: 32),
+              // Admin: tap the photo to change it (employees can't change their own).
+              GestureDetector(
+                onTap: () => showProfilePhotoOptions(
+                  context,
+                  employeeId: _id,
+                  photoUrl: emp['photoUrl'] as String?,
+                  facePhotoUrl: (emp['face'] as Map?)?['photoUrl'] as String?,
+                  onChanged: _load,
+                ),
+                child: Stack(clipBehavior: Clip.none, children: [
+                  PersonAvatar(name: emp['name'] as String, photoUrl: emp['photoUrl'] as String?, radius: 32),
+                  Positioned(
+                    right: -2,
+                    bottom: -2,
+                    child: Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(color: theme.colorScheme.primary, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
+                      child: const Icon(Icons.camera_alt, size: 12, color: Colors.white),
+                    ),
+                  ),
+                ]),
+              ),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Face check-in selfies. -->
     <uses-permission android:name="android.permission.CAMERA"/>
+    <!-- Voice notes on tickets -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-feature android:name="android.hardware.camera.front" android:required="false"/>
     <!-- Check-in only near the shop. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>

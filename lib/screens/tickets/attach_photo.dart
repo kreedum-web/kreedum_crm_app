@@ -1,8 +1,15 @@
+import 'dart:typed_data';
+
+import 'package:cross_file/cross_file.dart';
+import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/api_client.dart';
+import '../../services/categories.dart';
 import '../../services/upload_service.dart';
 import '../../widgets/ui.dart';
 import '../common/photo_capture_screen.dart';
@@ -20,11 +27,18 @@ Future<Map<String, String>?> pickAttachment(BuildContext context, {bool allowPdf
         ListTile(leading: const Icon(Icons.photo_library_outlined), title: const Text('Photo from gallery'), onTap: () => Navigator.pop(ctx, 'gallery')),
         if (allowPdf)
           ListTile(leading: const Icon(Icons.picture_as_pdf_outlined), title: const Text('PDF document'), onTap: () => Navigator.pop(ctx, 'pdf')),
+        ListTile(
+          leading: const Icon(Icons.collections_bookmark_outlined),
+          title: const Text('From Quick links & files'),
+          subtitle: const Text('QR codes, catalogues, price lists saved in the app'),
+          onTap: () => Navigator.pop(ctx, 'library'),
+        ),
       ]),
     ),
   );
   if (source == null || !context.mounted) return null;
   if (source == 'pdf') return pickPdf(context, purpose: pdfPurpose);
+  if (source == 'library') return pickFromLibrary(context, allowPdf: allowPdf);
 
   String? path;
   if (source == 'camera') {
@@ -66,6 +80,116 @@ Future<Map<String, String>?> _uploading(BuildContext context, Future<String> Fun
   }
 }
 
+/// Picks an image or PDF already saved in Quick links & files (no new upload).
+Future<Map<String, String>?> pickFromLibrary(BuildContext context, {bool allowPdf = true}) async {
+  List<Map<String, dynamic>> items;
+  try {
+    await Categories.load(Categories.library).catchError((_) => <Category>[]);
+    final res = await ApiClient.instance.get('/resources');
+    items = [
+      for (final r in res['resources'] as List)
+        if ((r as Map)['kind'] == 'image' || (allowPdf && r['kind'] == 'pdf')) Map<String, dynamic>.from(r),
+    ];
+  } catch (e) {
+    if (context.mounted) showError(context, e);
+    return null;
+  }
+  if (!context.mounted) return null;
+  final picked = await showModalBottomSheet<Map<String, dynamic>>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (_) => _LibraryPickSheet(items: items),
+  );
+  if (picked == null) return null;
+  return {
+    'url': picked['url'] as String,
+    'name': picked['title'] as String? ?? 'file',
+    'type': picked['kind'] == 'pdf' ? 'pdf' : 'image',
+  };
+}
+
+class _LibraryPickSheet extends StatefulWidget {
+  const _LibraryPickSheet({required this.items});
+  final List<Map<String, dynamic>> items;
+
+  @override
+  State<_LibraryPickSheet> createState() => _LibraryPickSheetState();
+}
+
+class _LibraryPickSheetState extends State<_LibraryPickSheet> {
+  String _q = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _q.toLowerCase();
+    final list = widget.items.where((r) {
+      if (q.isEmpty) return true;
+      final cat = Categories.nameOf(Categories.library, r['category'] as String? ?? 'other');
+      return [r['title'], r['note'], cat].whereType<String>().any((t) => t.toLowerCase().contains(q));
+    }).toList();
+    return SafeArea(
+      child: SizedBox(
+        height: MediaQuery.of(context).size.height * 0.75,
+        child: Column(children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Align(alignment: Alignment.centerLeft, child: Text('Quick links & files', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600))),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: TextField(
+              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search name or category', isDense: true),
+              onChanged: (v) => setState(() => _q = v.trim()),
+            ),
+          ),
+          Expanded(
+            child: list.isEmpty
+                ? const Center(child: Text('Nothing here. Admin adds files in Settings → Quick links & files.'))
+                : ListView(children: [
+                    for (final r in list)
+                      ListTile(
+                        leading: r['kind'] == 'pdf'
+                            ? const Icon(Icons.picture_as_pdf, color: Colors.red)
+                            : ClipRRect(
+                                borderRadius: BorderRadius.circular(6),
+                                child: Image.network(r['url'] as String, width: 44, height: 44, fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => const Icon(Icons.image_outlined)),
+                              ),
+                        title: Text(r['title'] as String? ?? ''),
+                        subtitle: Text(Categories.nameOf(Categories.library, r['category'] as String? ?? 'other')),
+                        onTap: () => Navigator.pop(context, r),
+                      ),
+                  ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Downloads a photo or PDF from a ticket and opens the share sheet (WhatsApp etc.).
+Future<void> shareAttachment(BuildContext context, Map<String, dynamic> a) async {
+  final url = a['url'] as String?;
+  if (url == null) return;
+  final messenger = ScaffoldMessenger.of(context);
+  messenger.showSnackBar(const SnackBar(content: Text('Preparing to share…'), duration: Duration(seconds: 30)));
+  try {
+    final res = await Dio().get<List<int>>(url, options: Options(responseType: ResponseType.bytes));
+    messenger.hideCurrentSnackBar();
+    final pdf = isPdf(a);
+    final base = (a['name'] as String? ?? (pdf ? 'document' : 'photo')).replaceAll(RegExp(r'[^A-Za-z0-9._ -]+'), '_');
+    final name = pdf ? (base.toLowerCase().endsWith('.pdf') ? base : '$base.pdf') : (base.contains('.') ? base : '$base.jpg');
+    await SharePlus.instance.share(ShareParams(
+      files: [XFile.fromData(Uint8List.fromList(res.data!), mimeType: pdf ? 'application/pdf' : 'image/jpeg', name: name)],
+    ));
+  } catch (_) {
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('Could not download the file. Check the internet and try again.')));
+  }
+}
+
 /// Opens a link (or a PDF) in the phone's browser / PDF viewer.
 /// (Android 11+ also needs the link type listed under <queries> in AndroidManifest.xml.)
 Future<void> openExternal(BuildContext context, String url) async {
@@ -92,20 +216,23 @@ class AttachmentStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (attachments.isEmpty) return const SizedBox.shrink();
+    // Voice notes are shown with their own player, not in this strip.
+    final list = attachments.where((a) => a['type'] != 'audio' && a['url'] != null).toList();
+    if (list.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     return SizedBox(
       height: size,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        itemCount: attachments.length,
+        itemCount: list.length,
         separatorBuilder: (_, __) => const SizedBox(width: 8),
         itemBuilder: (_, i) {
-          final a = attachments[i];
+          final a = list[i];
           final url = a['url'] as String;
           final Widget tile = isPdf(a)
               ? GestureDetector(
                   onTap: () => openExternal(context, url),
+                  onLongPress: () => shareAttachment(context, a), // share on WhatsApp etc.
                   child: Container(
                     width: size * 1.6,
                     height: size,
@@ -118,7 +245,15 @@ class AttachmentStrip extends StatelessWidget {
                   ),
                 )
               : GestureDetector(
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FullPhoto(url: url))),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => FullPhoto(url: url, actions: [
+                        IconButton(tooltip: 'Share', icon: const Icon(Icons.share_outlined), onPressed: () => shareAttachment(context, a)),
+                      ]),
+                    ),
+                  ),
+                  onLongPress: () => shareAttachment(context, a),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(10),
                     child: Image.network(url, width: size, height: size, fit: BoxFit.cover,
@@ -132,7 +267,7 @@ class AttachmentStrip extends StatelessWidget {
                 right: 2,
                 top: 2,
                 child: GestureDetector(
-                  onTap: () => onRemove!(i),
+                  onTap: () => onRemove!(attachments.indexOf(a)),
                   child: const CircleAvatar(radius: 11, backgroundColor: Colors.black54, child: Icon(Icons.close, size: 14, color: Colors.white)),
                 ),
               ),
