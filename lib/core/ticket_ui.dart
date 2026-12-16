@@ -62,7 +62,15 @@ class TicketUi {
         'low' => const Color(0xFF888780),
         'high' => const Color(0xFFE5741C),
         'urgent' => const Color(0xFFD64545),
-        _ => const Color(0xFF2C62E0),
+        _ => const Color(0xFFD9A400), // medium = yellow
+      };
+
+  /// Card background by priority: low white, medium yellow, high orange, urgent red.
+  static Color priorityBg(String? p) => switch (p) {
+        'low' => Colors.white,
+        'high' => const Color(0xFFFFE9D6),
+        'urgent' => const Color(0xFFFFE0E0),
+        _ => const Color(0xFFFFF6D1),
       };
 
   /// Statuses this person may move the ticket to from [current].

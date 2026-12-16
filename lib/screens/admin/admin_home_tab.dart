@@ -76,6 +76,8 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
     final tickets = _data!['tickets'] as Map<String, dynamic>;
     int c(String k) => (counts[k] as int?) ?? 0;
     final theme = Theme.of(context);
+    final waitingTotal = [pending['leaves'], pending['faces'], pending['weeklyOff'], pending['ticketApprovals'], pending['ticketReviews']]
+        .fold<int>(0, (sum, v) => sum + ((v as int?) ?? 0));
 
     return RefreshIndicator(
       onRefresh: _load,
@@ -103,15 +105,19 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
             ],
           ),
           const SizedBox(height: 20),
-          Text('Waiting for you', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+          Row(children: [
+            Text('Waiting for you', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+            const SizedBox(width: 8),
+            if (waitingTotal > 0) Badge(label: Text('$waitingTotal'), backgroundColor: theme.colorScheme.error),
+          ]),
           const SizedBox(height: 8),
           Card(
             child: Column(children: [
-              _Row(icon: Icons.beach_access_outlined, label: 'Leave requests', value: pending['leaves'] as int, onTap: _openPending),
-              _Row(icon: Icons.face_retouching_natural, label: 'Face registrations', value: pending['faces'] as int, onTap: _openPending),
-              _Row(icon: Icons.event_repeat, label: 'Weekly off changes', value: pending['weeklyOff'] as int, onTap: _openPending),
-              _Row(icon: Icons.verified_user_outlined, label: 'Tickets to approve', value: (pending['ticketApprovals'] as int?) ?? 0, onTap: () => _openTickets('approval', 'Tickets to approve')),
-              _Row(icon: Icons.rate_review_outlined, label: 'Work to review', value: (pending['ticketReviews'] as int?) ?? 0, onTap: () => _openTickets('review', 'Work to review')),
+              _Row(icon: Icons.beach_access_outlined, label: 'Leave requests', badge: true, value: pending['leaves'] as int, onTap: _openPending),
+              _Row(icon: Icons.face_retouching_natural, label: 'Face registrations', badge: true, value: pending['faces'] as int, onTap: _openPending),
+              _Row(icon: Icons.event_repeat, label: 'Weekly off changes', badge: true, value: pending['weeklyOff'] as int, onTap: _openPending),
+              _Row(icon: Icons.verified_user_outlined, label: 'Tickets to approve', badge: true, value: (pending['ticketApprovals'] as int?) ?? 0, onTap: () => _openTickets('approval', 'Tickets to approve')),
+              _Row(icon: Icons.rate_review_outlined, label: 'Work to review', badge: true, value: (pending['ticketReviews'] as int?) ?? 0, onTap: () => _openTickets('review', 'Work to review')),
             ]),
           ),
           const SizedBox(height: 20),
@@ -121,7 +127,7 @@ class _AdminHomeTabState extends State<AdminHomeTab> {
             child: Column(children: [
               _Row(icon: Icons.warning_amber_rounded, label: 'Overdue', value: tickets['overdue'] as int, alert: true, onTap: () => _openTickets('overdue', 'Overdue tickets')),
               _Row(icon: Icons.today_outlined, label: 'Due today', value: tickets['dueToday'] as int, onTap: () => _openTickets('due_today', 'Due today')),
-              _Row(icon: Icons.hourglass_top, label: 'Not accepted yet', value: (tickets['toAccept'] as int?) ?? 0, onTap: () => _openTickets('to_accept', 'Not accepted yet')),
+              _Row(icon: Icons.hourglass_top, label: 'Not accepted yet', badge: true, value: (tickets['toAccept'] as int?) ?? 0, onTap: () => _openTickets('to_accept', 'Not accepted yet')),
               _Row(icon: Icons.pending_actions_outlined, label: 'Open (all active)', value: tickets['active'] as int, onTap: () => _openTickets('active', 'Open tickets')),
               _Row(icon: Icons.task_alt, label: 'Completed (last 7 days)', value: (tickets['doneLast7Days'] as int?) ?? 0, onTap: () => _openTickets('completed', 'Completed tickets')),
             ]),
@@ -165,23 +171,36 @@ class _Stat extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row({required this.icon, required this.label, required this.value, this.alert = false, this.onTap});
+  const _Row({required this.icon, required this.label, required this.value, this.alert = false, this.badge = false, this.onTap});
   final IconData icon;
   final String label;
   final int value;
   final bool alert;
+  final bool badge; // pending work: red count badge when there is any
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final highlight = alert && value > 0;
+    final waiting = (badge || alert) && value > 0;
     return ListTile(
       onTap: onTap,
-      leading: Icon(icon, color: highlight ? scheme.error : null),
-      title: Text(label),
+      leading: Badge(
+        isLabelVisible: waiting,
+        label: Text(value > 99 ? '99+' : '$value'),
+        child: Icon(icon, color: waiting ? scheme.error : null),
+      ),
+      title: Text(label, style: TextStyle(fontWeight: waiting ? FontWeight.w600 : null)),
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-        Text('$value', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: highlight ? scheme.error : null)),
+        if (waiting)
+          Container(
+            constraints: const BoxConstraints(minWidth: 26),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(color: scheme.error, borderRadius: BorderRadius.circular(20)),
+            child: Text('$value', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+          )
+        else
+          Text('$value', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: scheme.outline)),
         if (onTap != null) ...[const SizedBox(width: 4), Icon(Icons.chevron_right, color: scheme.outline)],
       ]),
     );

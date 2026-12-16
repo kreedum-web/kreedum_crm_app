@@ -103,13 +103,25 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     openFromNotificationData({...Map<String, dynamic>.from((n['data'] as Map?) ?? {}), 'type': n['type']});
   }
 
-  IconData _icon(String type) {
-    if (type.startsWith('ticket') || type == 'follow_up_due') return Icons.confirmation_number_outlined;
-    if (type.startsWith('leave')) return Icons.beach_access_outlined;
-    if (type.startsWith('check_')) return Icons.access_time;
-    if (type.startsWith('face')) return Icons.face_retouching_natural;
-    if (type.startsWith('weekly_off')) return Icons.event_repeat;
-    return Icons.notifications_outlined;
+  /// Each kind of notification gets its own colour, icon and small label.
+  static ({Color color, IconData icon, String label}) _kind(String type) {
+    if (type == 'ticket_overdue' || type == 'ticket_not_accepted') {
+      return (color: const Color(0xFFD64545), icon: Icons.warning_amber_rounded, label: type == 'ticket_overdue' ? 'Overdue' : 'Not accepted');
+    }
+    if (type == 'ticket_assigned' || type == 'ticket_accept') return (color: const Color(0xFF2C62E0), icon: Icons.assignment_ind_outlined, label: 'New task');
+    if (type == 'ticket_comment') return (color: const Color(0xFF7B4FD6), icon: Icons.chat_bubble_outline, label: 'Reply');
+    if (type == 'ticket_approval' || type.contains('review')) return (color: const Color(0xFF0E8C7F), icon: Icons.verified_user_outlined, label: 'Approval');
+    if (type == 'follow_up_due' || (type.contains('reminder') && type.startsWith('ticket'))) {
+      return (color: const Color(0xFFD9A400), icon: Icons.notifications_active_outlined, label: 'Follow-up');
+    }
+    if (type.startsWith('ticket')) return (color: const Color(0xFF3A8D3F), icon: Icons.confirmation_number_outlined, label: 'Ticket');
+    if (type.startsWith('leave')) return (color: const Color(0xFF8E5BC9), icon: Icons.beach_access_outlined, label: 'Leave');
+    if (type.startsWith('check_')) return (color: const Color(0xFF3F51B5), icon: Icons.access_time, label: 'Attendance');
+    if (type.startsWith('face') || type.startsWith('gov_id')) return (color: const Color(0xFF00838F), icon: Icons.face_retouching_natural, label: 'Face / ID');
+    if (type.startsWith('weekly_off')) return (color: const Color(0xFF6D8B2F), icon: Icons.event_repeat, label: 'Weekly off');
+    if (type.startsWith('ring')) return (color: const Color(0xFFE5741C), icon: Icons.campaign_outlined, label: 'Ring');
+    if (type.contains('unlock')) return (color: const Color(0xFF546E7A), icon: Icons.lock_open, label: 'Night lock');
+    return (color: const Color(0xFF757575), icon: Icons.notifications_outlined, label: 'Info');
   }
 
   @override
@@ -135,14 +147,37 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                           final n = _items[i];
                           final unread = n['read'] != true;
                           final at = DateTime.parse(n['createdAt'] as String).toLocal();
-                          return ListTile(
-                            tileColor: unread ? theme.colorScheme.primaryContainer.withValues(alpha: 0.25) : null,
-                            leading: CircleAvatar(child: Icon(_icon(n['type'] as String), size: 20)),
-                            title: Text(n['title'] as String,
-                                style: TextStyle(fontWeight: unread ? FontWeight.w600 : FontWeight.normal)),
-                            subtitle: Text('${n['body']}\n${DateFormat('d MMM, h:mm a').format(at)}'),
-                            isThreeLine: true,
-                            onTap: () => _open(n),
+                          final k = _kind(n['type'] as String? ?? '');
+                          return Container(
+                            // Coloured strip on the left = kind of notification.
+                            decoration: BoxDecoration(
+                              color: unread ? k.color.withValues(alpha: 0.08) : null,
+                              border: Border(left: BorderSide(color: k.color, width: 4)),
+                            ),
+                            child: ListTile(
+                              leading: CircleAvatar(
+                                backgroundColor: k.color.withValues(alpha: 0.15),
+                                foregroundColor: k.color,
+                                child: Icon(k.icon, size: 20),
+                              ),
+                              title: Text(n['title'] as String,
+                                  style: TextStyle(fontWeight: unread ? FontWeight.w600 : FontWeight.normal)),
+                              subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Text('${n['body']}'),
+                                const SizedBox(height: 4),
+                                Row(children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                    decoration: BoxDecoration(color: k.color.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(6)),
+                                    child: Text(k.label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: k.color)),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(DateFormat('d MMM, h:mm a').format(at), style: theme.textTheme.bodySmall),
+                                  if (unread) ...[const Spacer(), CircleAvatar(radius: 4, backgroundColor: k.color)],
+                                ]),
+                              ]),
+                              onTap: () => _open(n),
+                            ),
                           );
                         },
                       ),

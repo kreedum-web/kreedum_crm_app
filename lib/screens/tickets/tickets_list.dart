@@ -27,7 +27,7 @@ class TicketsList extends StatefulWidget {
 class _TicketsListState extends State<TicketsList> {
   static const _pageSize = 30;
   late String _filter = widget.initialFilter;
-  String _sort = 'recent'; // recent | due
+  String _sort = 'priority'; // priority | due | recent
   String _search = '';
   final _searchCtl = TextEditingController();
   Timer? _debounce;
@@ -305,9 +305,14 @@ class _TicketsListState extends State<TicketsList> {
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
                 icon: const Icon(Icons.sort, size: 18),
-                label: Text(_sort == 'due' ? 'Sorted by due date' : 'Sorted by latest activity'),
+                label: Text(switch (_sort) {
+                  'due' => 'Sorted by due date',
+                  'recent' => 'Sorted by latest activity',
+                  _ => 'Sorted by priority (urgent first)',
+                }),
                 onPressed: () {
-                  _sort = _sort == 'due' ? 'recent' : 'due';
+                  // Tap to switch: priority → due date → latest activity → priority
+                  _sort = switch (_sort) { 'priority' => 'due', 'due' => 'recent', _ => 'priority' };
                   _reload();
                 },
               ),
@@ -414,6 +419,7 @@ class TicketCard extends StatelessWidget {
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
+      color: TicketUi.priorityBg(priority), // colour = priority
       clipBehavior: Clip.antiAlias, // keeps the coloured left edge inside the rounded corners
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
@@ -427,10 +433,8 @@ class TicketCard extends StatelessWidget {
               const SizedBox(width: 6),
               Text('${t['code'] ?? ''} · ${TicketUi.typeLabel(t['type'] as String?)}', style: label),
               const Spacer(),
-              if (priority == 'urgent' || priority == 'high') ...[
-                Pill(TicketUi.priorityLabel(priority), color: TicketUi.priorityColor(priority)),
-                const SizedBox(width: 6),
-              ],
+              Pill(TicketUi.priorityLabel(priority), color: TicketUi.priorityColor(priority)),
+              const SizedBox(width: 6),
               Pill(TicketUi.statusLabel(status), color: TicketUi.statusColor(status)),
             ]),
             const SizedBox(height: 6),

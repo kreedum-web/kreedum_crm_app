@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../core/api_client.dart';
 import '../../core/status.dart';
+import '../../core/ticket_ui.dart';
 import '../../widgets/ui.dart';
+import '../tickets/ticket_detail_screen.dart';
 import 'employee_form_screen.dart';
 import 'employee_profile_screen.dart';
 import 'pending_requests_screen.dart';
@@ -62,6 +64,19 @@ class _EmployeesTabState extends State<EmployeesTab> {
           .whereType<String>()
           .any((v) => v.toLowerCase().contains(q));
     }).toList();
+  }
+
+  static const _noDept = 'No department';
+
+  Map<String, List<Map<String, dynamic>>> _byDepartment(List<Map<String, dynamic>> list) {
+    final groups = <String, List<Map<String, dynamic>>>{};
+    for (final e in list) {
+      final d = (e['department'] as String?)?.trim();
+      groups.putIfAbsent(d == null || d.isEmpty ? _noDept : d, () => []).add(e);
+    }
+    final keys = groups.keys.toList()
+      ..sort((a, b) => a == _noDept ? 1 : b == _noDept ? -1 : a.toLowerCase().compareTo(b.toLowerCase()));
+    return {for (final k in keys) k: groups[k]!};
   }
 
   Future<void> _openAdd() async {
@@ -131,7 +146,21 @@ class _EmployeesTabState extends State<EmployeesTab> {
                 child: Text(_employees.isEmpty ? 'No employees yet. Tap "Add employee".' : 'Nobody matches.',
                     textAlign: TextAlign.center),
               ),
-            for (final e in list) _EmployeeTile(employee: e, today: _today[e['id'].toString()], onTap: () => _openProfile(e['id'].toString())),
+            // Grouped by department (A–Z), people without one at the end.
+            for (final group in _byDepartment(list).entries) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 10, 4, 6),
+                child: Text('${group.key} (${group.value.length})',
+                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700, color: theme.colorScheme.primary)),
+              ),
+              for (final e in group.value)
+                _EmployeeTile(
+                  key: ValueKey(e['id']),
+                  employee: e,
+                  today: _today[e['id'].toString()],
+                  onTap: () => _openProfile(e['id'].toString()),
+                ),
+            ],
           ],
         ),
       ),
@@ -139,47 +168,194 @@ class _EmployeesTabState extends State<EmployeesTab> {
   }
 }
 
-class _EmployeeTile extends StatelessWidget {
-  const _EmployeeTile({required this.employee, required this.today, required this.onTap});
+class _EmployeeTile extends StatefulWidget {
+  const _EmployeeTile({super.key, required this.employee, required this.today, required this.onTap});
   final Map<String, dynamic> employee;
   final Map<String, dynamic>? today;
-  final VoidCallback onTap;
+  final VoidCallback onTap; // open the employee's detail page
+
+  @override
+  State<_EmployeeTile> createState() => _EmployeeTileState();
+}
+
+class _EmployeeTileState extends State<_EmployeeTile> {
+  bool _open = false;
+  List<Map<String, dynamic>>? _tickets; // loaded the first time the card is opened
+  String? _error;
+
+  Future<void> _loadTickets() async {
+    setState(() => _error = null);
+    try {
+      final res = await ApiClient.instance.get('/tickets', query: {
+        'assignedTo': widget.employee['id'].toString(),
+        'status': 'active',
+        'sort': 'priority',
+        'limit': '30',
+      });
+      if (mounted) setState(() => _tickets = List<Map<String, dynamic>>.from(res['tickets'] as List));
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    }
+  }
+
+  void _toggle() {
+    setState(() => _open = !_open);
+    if (_open) _loadTickets(); // fresh every time it opens
+  }
+
+  Future<void> _openTicket(String id) async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => TicketDetailScreen(ticketId: id)));
+    if (mounted) _loadTickets();
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final employee = widget.employee;
     final blocked = employee['status'] == 'blocked';
     final isAdmin = employee['role'] == 'admin';
     final face = (employee['face'] as Map?) ?? {};
-    final status = today?['status'] as String?;
+    final status = widget.today?['status'] as String?;
+    final inAt = widget.today?['checkIn'] as String?;
 
-    String subtitle;
-    if (blocked) {
-      subtitle = 'Blocked';
-    } else if (isAdmin) {
-      subtitle = 'Admin';
-    } else if (status == null) {
-      subtitle = employee['department'] as String? ?? '';
-    } else {
-      final inAt = today?['checkIn'] as String?;
-      subtitle = inAt != null ? '${DayStatus.label(status)} · in at $inAt' : DayStatus.label(status);
-    }
+    // The word on the right: Present / Absent / On leave / Half day / …
+    final (String word, Color color) = blocked
+        ? ('Blocked', theme.colorScheme.error)
+        : isAdmin
+            ? ('Admin', theme.colorScheme.primary)
+            : status == null
+                ? ('—', theme.colorScheme.outline)
+                : (status == 'not_checked_in' ? 'Absent' : DayStatus.label(status), DayStatus.color(status));
+
+    final details = [
+      if (inAt != null && !blocked) 'In at $inAt',
+      if ((employee['phone'] as String?)?.isNotEmpty == true) employee['phone'] as String,
+    ].join(' · ');
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        onTap: onTap,
-        leading: PersonAvatar(
-          name: employee['name'] as String,
-          photoUrl: employee['photoUrl'] as String?,
-          dotColor: blocked || isAdmin ? null : DayStatus.color(status),
+      clipBehavior: Clip.antiAlias,
+      child: Column(children: [
+        InkWell(
+          onTap: widget.onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+            child: Row(children: [
+              PersonAvatar(
+                name: employee['name'] as String,
+                photoUrl: employee['photoUrl'] as String?,
+                dotColor: blocked || isAdmin ? null : DayStatus.color(status),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Flexible(
+                      child: Text(employee['name'] as String,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 16, decoration: blocked ? TextDecoration.lineThrough : null, fontWeight: FontWeight.w600)),
+                    ),
+                    if (face['status'] == 'pending') ...[
+                      const SizedBox(width: 6),
+                      Pill('Face', color: theme.colorScheme.tertiary),
+                    ],
+                  ]),
+                  const SizedBox(height: 4),
+                  Row(children: [
+                    Pill(word, color: color),
+                    if (details.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(details, style: theme.textTheme.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                    ],
+                  ]),
+                ]),
+              ),
+              // Drop arrow: shows their open tickets under the card.
+              IconButton(
+                tooltip: _open ? 'Hide tickets' : 'Show tickets',
+                onPressed: _toggle,
+                icon: AnimatedRotation(
+                  turns: _open ? 0.5 : 0,
+                  duration: const Duration(milliseconds: 200),
+                  child: const Icon(Icons.keyboard_arrow_down, size: 28),
+                ),
+              ),
+            ]),
+          ),
         ),
-        title: Text(employee['name'] as String,
-            style: TextStyle(decoration: blocked ? TextDecoration.lineThrough : null, fontWeight: FontWeight.w500)),
-        subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-        trailing: face['status'] == 'pending'
-            ? Chip(label: const Text('Face'), visualDensity: VisualDensity.compact, backgroundColor: theme.colorScheme.tertiaryContainer)
-            : const Icon(Icons.chevron_right),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          alignment: Alignment.topCenter,
+          child: _open ? _ticketsPanel(theme) : const SizedBox(width: double.infinity),
+        ),
+      ]),
+    );
+  }
+
+  Widget _ticketsPanel(ThemeData theme) {
+    Widget body;
+    if (_error != null) {
+      body = ListTile(dense: true, title: Text(_error!), trailing: TextButton(onPressed: _loadTickets, child: const Text('Retry')));
+    } else if (_tickets == null) {
+      body = const Padding(padding: EdgeInsets.all(14), child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))));
+    } else if (_tickets!.isEmpty) {
+      body = Padding(padding: const EdgeInsets.all(14), child: Text('No open tickets', style: theme.textTheme.bodySmall));
+    } else {
+      body = Column(children: [for (final t in _tickets!) _miniTicket(theme, t)]);
+    }
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: theme.dividerColor))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 2),
+          child: Text(_tickets == null ? 'Open tickets' : 'Open tickets (${_tickets!.length})',
+              style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.outline)),
+        ),
+        body,
+        const SizedBox(height: 6),
+      ]),
+    );
+  }
+
+  Widget _miniTicket(ThemeData theme, Map<String, dynamic> t) {
+    final priority = t['priority'] as String?;
+    final overdue = t['isOverdue'] == true;
+    final pending = ((t['pendingAccept'] as List?) ?? const []).map((p) => (p is Map ? p['id'] : p).toString());
+    final notAccepted = pending.contains(widget.employee['id'].toString());
+    final sub = [
+      TicketUi.statusLabel(t['status'] as String?),
+      if (t['dueAt'] != null) TicketUi.dueText(t['dueAt'] as String?, overdue: overdue),
+      if (notAccepted) 'Not accepted',
+    ].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 4, 10, 0),
+      child: Material(
+        color: TicketUi.priorityBg(priority),
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _openTicket(t['id'].toString()),
+          child: Container(
+            decoration: BoxDecoration(border: Border(left: BorderSide(color: TicketUi.priorityColor(priority), width: 4))),
+            padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+            child: Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${t['code'] ?? ''}  ${t['title'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 2),
+                  Text(sub,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(color: overdue ? theme.colorScheme.error : null)),
+                ]),
+              ),
+              Pill(TicketUi.priorityLabel(priority), color: TicketUi.priorityColor(priority)),
+              Icon(Icons.chevron_right, color: theme.colorScheme.outline),
+            ]),
+          ),
+        ),
       ),
     );
   }

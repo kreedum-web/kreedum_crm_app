@@ -141,7 +141,6 @@ class _EmployeeHomeTabState extends State<EmployeeHomeTab> with WidgetsBindingOb
               Row(children: [
                 Expanded(child: _Time(label: 'Check in', value: checkIn)),
                 Expanded(child: _Time(label: 'Check out', value: checkOut)),
-                Expanded(child: _Time(label: 'Worked', value: today['workedMinutes'] == null ? null : formatMinutes(today['workedMinutes'] as int))),
               ]),
             ]),
           ),

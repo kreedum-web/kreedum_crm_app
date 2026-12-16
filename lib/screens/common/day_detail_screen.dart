@@ -120,7 +120,7 @@ class _DayDetailScreenState extends State<DayDetailScreen> {
         const SizedBox(height: 12),
         _PunchCard(label: 'Check out', punch: d['checkOut'] as Map?, showDetails: _isAdminView),
         const SizedBox(height: 12),
-        if (d['workedMinutes'] != null)
+        if (_isAdminView && d['workedMinutes'] != null) // hours worked: admin only
           Card(child: ListTile(leading: const Icon(Icons.timer_outlined), title: Text('Worked ${formatMinutes(d['workedMinutes'] as int)}'))),
       ]),
     );

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 
 import '../core/status.dart';
+import '../state/auth_provider.dart';
 
 /// Month calendar with a coloured dot under each day (green present, red absent…).
 /// [days] is the `days` list from the backend's month endpoint.
@@ -133,8 +135,12 @@ class MonthSummary extends StatelessWidget {
         chip('leave', 'Leave'),
       ]),
       const SizedBox(height: 8),
-      Text('Worked ${formatMinutes(summary['workedMinutes'] as int?)} this month'
-          '${(summary['missingCheckOut'] as int? ?? 0) > 0 ? ' · forgot check-out ${summary['missingCheckOut']}×' : ''}'),
+      // Hours worked: admin only.
+      if (context.read<AuthProvider>().user?.isAdmin == true)
+        Text('Worked ${formatMinutes(summary['workedMinutes'] as int?)} this month'
+            '${(summary['missingCheckOut'] as int? ?? 0) > 0 ? ' · forgot check-out ${summary['missingCheckOut']}×' : ''}')
+      else if ((summary['missingCheckOut'] as int? ?? 0) > 0)
+        Text('Forgot check-out ${summary['missingCheckOut']}× this month'),
     ]);
   }
 }
