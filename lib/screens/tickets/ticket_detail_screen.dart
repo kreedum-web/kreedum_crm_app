@@ -653,6 +653,27 @@ class _TimelineItem extends StatelessWidget {
 
   String _when(String? iso) => iso == null ? '' : DateFormat('d MMM, h:mm a').format(DateTime.parse(iso).toLocal());
 
+  Widget _whoAvatar(ThemeData theme, Map? by, IconData? icon) {
+    final name = by?['name'] as String?;
+    final Widget face = name == null
+        // No person (done by the system): plain icon on a solid circle.
+        ? CircleAvatar(radius: 16, backgroundColor: theme.colorScheme.primary, child: Icon(icon ?? Icons.info_outline, size: 16, color: Colors.white))
+        : PersonAvatar(name: name, photoUrl: by?['photoUrl'] as String?, radius: 16);
+    if (icon == null || name == null) return face;
+    return Stack(clipBehavior: Clip.none, children: [
+      face,
+      Positioned(
+        right: -4,
+        bottom: -4,
+        child: Container(
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, border: Border.all(color: theme.dividerColor)),
+          child: Icon(icon, size: 11, color: theme.colorScheme.primary),
+        ),
+      ),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -717,10 +738,9 @@ class _TimelineItem extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        // Comments show the person's photo; other events show an icon.
-        kind == 'comment'
-            ? PersonAvatar(name: (a['by'] as Map?)?['name'] as String? ?? '?', photoUrl: (a['by'] as Map?)?['photoUrl'] as String?, radius: 15)
-            : CircleAvatar(radius: 14, backgroundColor: theme.colorScheme.primaryContainer, child: Icon(icon, size: 16, color: theme.colorScheme.primary)),
+        // Every line shows the person's photo (or initials). Events other than
+        // comments get a small icon in the corner: created, approved, follow-up…
+        _whoAvatar(theme, a['by'] as Map?, kind == 'comment' ? null : icon),
         const SizedBox(width: 10),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

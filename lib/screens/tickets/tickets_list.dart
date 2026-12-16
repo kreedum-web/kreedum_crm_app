@@ -442,7 +442,30 @@ class TicketCard extends StatelessWidget {
             Text(t['title'] as String? ?? '', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600), maxLines: 2, overflow: TextOverflow.ellipsis),
             const SizedBox(height: 2),
             // Task for / assigned by
-            if (forNames.isNotEmpty) line(assignees.length > 1 ? Icons.group_outlined : Icons.person_outline, 'For', forNames),
+            if (forNames.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 5),
+                child: Row(children: [
+                  // Photos of the people it's for (up to 3, overlapping).
+                  SizedBox(
+                    width: 22.0 + 14 * (assignees.take(3).length - 1),
+                    height: 22,
+                    child: Stack(children: [
+                      for (var i = 0; i < assignees.take(3).length; i++)
+                        Positioned(
+                          left: 14.0 * i,
+                          child: Container(
+                            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 1.5)),
+                            child: PersonAvatar(name: assignees[i]['name'] as String? ?? '?', photoUrl: assignees[i]['photoUrl'] as String?, radius: 10),
+                          ),
+                        ),
+                    ]),
+                  ),
+                  const SizedBox(width: 8),
+                  Text('For ', style: label),
+                  Expanded(child: Text(forNames, style: small?.copyWith(fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                ]),
+              ),
             if (byOther) line(Icons.send_outlined, 'By', creator?['name'] as String? ?? '—'),
             if (customer != null && [customer['name'], customer['phone']].any((v) => v is String && v.isNotEmpty))
               line(Icons.storefront_outlined, 'Cust', [customer['name'], customer['phone']].whereType<String>().where((v) => v.isNotEmpty).join(' · ')),
