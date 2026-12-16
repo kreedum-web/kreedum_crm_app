@@ -367,7 +367,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
                           ),
                           IconButton(
                             tooltip: 'WhatsApp',
-                            icon: const Icon(Icons.whatsapp, color: Color(0xFF25D366)),
+                            icon: const Icon(Icons.chat, color: Color(0xFF25D366)),
                             onPressed: () => openExternal(context, whatsAppLink(customer['phone'] as String)),
                           ),
                           IconButton(
