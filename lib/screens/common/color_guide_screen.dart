@@ -75,10 +75,6 @@ class ColorGuideScreen extends StatelessWidget {
             text: 'Bell = a follow-up reminder is set on this ticket.',
           ),
           const _Row(
-            lead: SizedBox(width: 110, child: LinearProgressIndicator(value: 0.6, minHeight: 6)),
-            text: 'Checklist progress: how many steps of the ticket are ticked (e.g. 3/5).',
-          ),
-          const _Row(
             lead: Text('Done in 2d 3h', style: TextStyle(color: Color(0xFF3B8D2F), fontWeight: FontWeight.w600)),
             text: 'On completed tickets: how long it took from creating to completing.',
           ),

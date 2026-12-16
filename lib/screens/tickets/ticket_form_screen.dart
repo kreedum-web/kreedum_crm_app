@@ -36,8 +36,6 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
   List<String> _assignees = []; // one or more people
   DateTime? _due;
   final List<Map<String, dynamic>> _attachments = [];
-  final List<String> _checklist = []; // to-do items (new ticket only)
-  final _checkItem = TextEditingController();
   List<Map<String, dynamic>> _people = [];
   bool _saving = false;
 
@@ -70,18 +68,9 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
     _loadTypes();
   }
 
-  void _addCheckItem() {
-    final text = _checkItem.text.trim();
-    if (text.isEmpty) return;
-    setState(() {
-      _checklist.add(text);
-      _checkItem.clear();
-    });
-  }
-
   @override
   void dispose() {
-    for (final c in [_title, _description, _customerName, _customerPhone, _checkItem]) {
+    for (final c in [_title, _description, _customerName, _customerPhone]) {
       c.dispose();
     }
     super.dispose();
@@ -175,8 +164,6 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
           if (_due != null) 'dueAt': _due!.toUtc().toIso8601String(),
           if (customer.isNotEmpty) 'customer': customer,
           'attachments': _attachments,
-          if (_checklist.isNotEmpty || _checkItem.text.trim().isNotEmpty)
-            'checklist': [..._checklist, if (_checkItem.text.trim().isNotEmpty) _checkItem.text.trim()],
         });
         if (mounted) Navigator.pop(context, (res['ticket'] as Map)['id'].toString());
       }
@@ -285,34 +272,6 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
             },
           ),
           if (!_isEdit) ...[
-            gap,
-            // Checklist: small steps for this work (optional). Shown as a progress bar on the ticket.
-            Text('Checklist (optional)', style: theme.textTheme.titleSmall),
-            for (var i = 0; i < _checklist.length; i++)
-              ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.check_box_outline_blank, size: 20),
-                title: Text(_checklist[i]),
-                trailing: IconButton(
-                  tooltip: 'Remove',
-                  icon: const Icon(Icons.close, size: 18),
-                  onPressed: () => setState(() => _checklist.removeAt(i)),
-                ),
-              ),
-            if (_checklist.length < 30)
-              TextField(
-                controller: _checkItem,
-                textCapitalization: TextCapitalization.sentences,
-                maxLength: 200,
-                decoration: InputDecoration(
-                  hintText: 'e.g. Quote sent',
-                  isDense: true,
-                  counterText: '',
-                  suffixIcon: IconButton(icon: const Icon(Icons.add_circle_outline), tooltip: 'Add', onPressed: _addCheckItem),
-                ),
-                onSubmitted: (_) => _addCheckItem(),
-              ),
             gap,
             Row(children: [
               Text('Photos, PDFs & voice note', style: theme.textTheme.titleSmall),

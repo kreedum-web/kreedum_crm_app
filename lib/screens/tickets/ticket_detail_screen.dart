@@ -398,12 +398,6 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
               Padding(padding: const EdgeInsets.only(top: 6), child: VoiceNotePlayer(attachment: v, ticketId: _id)),
           ],
           const SizedBox(height: 12),
-          ChecklistCard(
-            ticket: t,
-            canEdit: (me.isAdmin || _assigneeIds(t).contains(me.id) || (t['createdBy'] as Map?)?['id']?.toString() == me.id) &&
-                (active || me.isAdmin),
-            onChanged: _load,
-          ),
           TimeTakenCard(ticket: t),
           ..._stageCards(context, t, me.isAdmin, me.id),
           Row(children: [
@@ -766,9 +760,6 @@ class _TimelineItem extends StatelessWidget {
       case 'rejected':
         headline = '$who rejected the ticket';
         icon = Icons.block;
-      case 'checklist':
-        headline = to == 'done' ? '$who ticked "${text ?? ''}" (${from ?? ''})' : '$who unticked "${text ?? ''}"';
-        icon = Icons.checklist;
       case 'follow_up':
         headline = to == 'cleared' ? '$who cleared the follow-up' : '$who set a follow-up for ${_when(to)}';
         icon = Icons.alarm_outlined;
@@ -777,7 +768,7 @@ class _TimelineItem extends StatelessWidget {
         icon = Icons.edit_outlined;
     }
     // For "created" the text is the description (already shown above); for "edited" it's in the headline.
-    final body = (kind == 'created' || kind == 'edited' || kind == 'checklist') ? null : text;
+    final body = (kind == 'created' || kind == 'edited') ? null : text;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),

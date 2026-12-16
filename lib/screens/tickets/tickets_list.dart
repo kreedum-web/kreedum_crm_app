@@ -470,7 +470,6 @@ class TicketCard extends StatelessWidget {
             if (byOther) line(Icons.send_outlined, 'By', creator?['name'] as String? ?? '—'),
             if (customer != null && [customer['name'], customer['phone']].any((v) => v is String && v.isNotEmpty))
               line(Icons.storefront_outlined, 'Cust', [customer['name'], customer['phone']].whereType<String>().where((v) => v.isNotEmpty).join(' · ')),
-            ChecklistProgress(ticket: t), // only when the ticket has a checklist
             if (doneInText(t) != null)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
