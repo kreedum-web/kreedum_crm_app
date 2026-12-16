@@ -9,6 +9,7 @@ import '../../state/auth_provider.dart';
 import '../../widgets/select_field.dart';
 import '../../widgets/ui.dart';
 import 'ticket_detail_screen.dart';
+import 'ticket_extras.dart';
 import 'ticket_form_screen.dart';
 
 /// The Tickets tab (admin and employee), and the list on an employee's profile
@@ -469,6 +470,16 @@ class TicketCard extends StatelessWidget {
             if (byOther) line(Icons.send_outlined, 'By', creator?['name'] as String? ?? '—'),
             if (customer != null && [customer['name'], customer['phone']].any((v) => v is String && v.isNotEmpty))
               line(Icons.storefront_outlined, 'Cust', [customer['name'], customer['phone']].whereType<String>().where((v) => v.isNotEmpty).join(' · ')),
+            ChecklistProgress(ticket: t), // only when the ticket has a checklist
+            if (doneInText(t) != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Row(children: [
+                  const Icon(Icons.timer_outlined, size: 14, color: Color(0xFF3B8D2F)),
+                  const SizedBox(width: 4),
+                  Text(doneInText(t)!, style: small?.copyWith(color: const Color(0xFF3B8D2F), fontWeight: FontWeight.w600)),
+                ]),
+              ),
             if ((t['dueAt'] != null || t['followUpAt'] != null || pending > 0) && TicketUi.active.contains(status)) ...[
               const SizedBox(height: 6),
               Wrap(spacing: 10, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [

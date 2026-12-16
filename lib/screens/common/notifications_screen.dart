@@ -63,6 +63,7 @@ class _NotificationBellState extends State<NotificationBell> {
   if (type == 'ticket_overdue' || type == 'ticket_not_accepted') {
     return (color: const Color(0xFFD64545), icon: Icons.warning_amber_rounded, label: type == 'ticket_overdue' ? 'Overdue' : 'Not accepted');
   }
+  if (type == 'ticket_mention') return (color: const Color(0xFFD81B60), icon: Icons.alternate_email, label: 'Mention');
   if (type == 'ticket_assigned' || type == 'ticket_accept') return (color: const Color(0xFF2C62E0), icon: Icons.assignment_ind_outlined, label: 'New task');
   if (type == 'ticket_comment') return (color: const Color(0xFF7B4FD6), icon: Icons.chat_bubble_outline, label: 'Reply');
   if (type == 'ticket_approval' || type.contains('review')) return (color: const Color(0xFF0E8C7F), icon: Icons.verified_user_outlined, label: 'Approval');

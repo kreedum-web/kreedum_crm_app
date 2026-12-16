@@ -11,6 +11,7 @@ import '../../widgets/ui.dart';
 import '../common/library_screen.dart';
 import '../../services/task_alarm.dart';
 import 'attach_photo.dart';
+import 'ticket_extras.dart';
 import 'ticket_form_screen.dart';
 import '../admin/rings_screen.dart';
 import '../../services/contact_picker.dart';
@@ -34,6 +35,10 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
   final _comment = TextEditingController();
   final List<Map<String, dynamic>> _commentPhotos = [];
   bool _sending = false;
+  // @mentions: everyone you can tag, who you tagged, what you're typing after "@".
+  List<Map<String, dynamic>> _people = [];
+  final Map<String, String> _mentions = {}; // id -> name
+  String? _mentionQuery;
 
   String get _id => widget.ticketId;
 
@@ -41,6 +46,16 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
   void initState() {
     super.initState();
     _load();
+    ApiClient.instance.get('/people').then((res) {
+      if (mounted) setState(() => _people = List<Map<String, dynamic>>.from(res['people'] as List));
+    }).catchError((_) {});
+  }
+
+  void _pickMention(Map<String, dynamic> p) {
+    final name = p['name'] as String? ?? '';
+    _comment.value = insertMention(_comment.value, name);
+    _mentions[p['id'].toString()] = name;
+    setState(() => _mentionQuery = null);
   }
 
   @override
@@ -71,11 +86,16 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
     if (text.isEmpty && _commentPhotos.isEmpty) return;
     setState(() => _sending = true);
     try {
+      // Only people whose @Name is still in the text.
+      final tagged = [for (final e in _mentions.entries) if (text.contains('@${e.value}')) e.key];
       await ApiClient.instance.post('/tickets/$_id/comments', {
         'text': text.isEmpty ? '(attachment)' : text,
         'attachments': _commentPhotos,
+        if (tagged.isNotEmpty) 'mentions': tagged,
       });
       _comment.clear();
+      _mentions.clear();
+      _mentionQuery = null;
       _commentPhotos.clear();
       if (mounted) FocusScope.of(context).unfocus();
       await _load();
@@ -313,6 +333,12 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
           Card(
             child: Column(children: [
               _AssigneesRow(ticket: t),
+              if (((t['watchers'] as List?) ?? const []).isNotEmpty)
+                _Info(
+                  icon: Icons.alternate_email,
+                  label: 'Tagged (can see and reply)',
+                  value: [for (final w in t['watchers'] as List) (w as Map)['name'] ?? ''].where((n) => '$n'.isNotEmpty).join(', '),
+                ),
               _Info(icon: Icons.edit_note, label: 'Created by', value: '${(t['createdBy'] as Map?)?['name'] ?? '—'} · ${_date(t['createdAt'] as String?)}'),
               if (t['dueAt'] != null)
                 _Info(
@@ -330,7 +356,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
                       ? Text(customer['phone'] as String,
                           style: TextStyle(color: Theme.of(context).colorScheme.primary, decoration: TextDecoration.underline))
                       : null,
-                  // Tap the row (or the number) to call; copy icon to paste it in WhatsApp etc.
+                  // Tap the row (or the number) to call; WhatsApp opens a chat (no message typed).
                   onTap: _has(customer['phone']) ? () => openExternal(context, 'tel:${_digits(customer['phone'] as String)}') : null,
                   trailing: _has(customer['phone'])
                       ? Row(mainAxisSize: MainAxisSize.min, children: [
@@ -338,6 +364,11 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
                             tooltip: 'Call',
                             icon: const Icon(Icons.call_outlined),
                             onPressed: () => openExternal(context, 'tel:${_digits(customer['phone'] as String)}'),
+                          ),
+                          IconButton(
+                            tooltip: 'WhatsApp',
+                            icon: const Icon(Icons.whatsapp, color: Color(0xFF25D366)),
+                            onPressed: () => openExternal(context, whatsAppLink(customer['phone'] as String)),
                           ),
                           IconButton(
                             tooltip: 'Copy number',
@@ -367,6 +398,13 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
               Padding(padding: const EdgeInsets.only(top: 6), child: VoiceNotePlayer(attachment: v, ticketId: _id)),
           ],
           const SizedBox(height: 12),
+          ChecklistCard(
+            ticket: t,
+            canEdit: (me.isAdmin || _assigneeIds(t).contains(me.id) || (t['createdBy'] as Map?)?['id']?.toString() == me.id) &&
+                (active || me.isAdmin),
+            onChanged: _load,
+          ),
+          TimeTakenCard(ticket: t),
           ..._stageCards(context, t, me.isAdmin, me.id),
           Row(children: [
             if (canChange)
@@ -400,6 +438,8 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
+                if (_mentionQuery != null)
+                  MentionSuggestions(people: _people.where((p) => p['id'].toString() != me.id).toList(), query: _mentionQuery!, onPick: _pickMention),
                 if (_commentPhotos.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 6),
@@ -443,8 +483,9 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
                       minLines: 1,
                       maxLines: 4,
                       textCapitalization: TextCapitalization.sentences,
-                      decoration: const InputDecoration(hintText: 'Write a comment…', isDense: true),
-                      onChanged: (_) => setState(() {}), // swaps 🎤 and Send
+                      decoration: const InputDecoration(hintText: 'Comment… type @ to tag someone', isDense: true),
+                      // Swaps 🎤 and Send, and shows people to tag after "@".
+                      onChanged: (_) => setState(() => _mentionQuery = mentionQuery(_comment.value)),
                     ),
                   ),
                   // Nothing typed: hold 🎤 for a voice note. Otherwise: Send.
@@ -725,6 +766,9 @@ class _TimelineItem extends StatelessWidget {
       case 'rejected':
         headline = '$who rejected the ticket';
         icon = Icons.block;
+      case 'checklist':
+        headline = to == 'done' ? '$who ticked "${text ?? ''}" (${from ?? ''})' : '$who unticked "${text ?? ''}"';
+        icon = Icons.checklist;
       case 'follow_up':
         headline = to == 'cleared' ? '$who cleared the follow-up' : '$who set a follow-up for ${_when(to)}';
         icon = Icons.alarm_outlined;
@@ -733,7 +777,7 @@ class _TimelineItem extends StatelessWidget {
         icon = Icons.edit_outlined;
     }
     // For "created" the text is the description (already shown above); for "edited" it's in the headline.
-    final body = (kind == 'created' || kind == 'edited') ? null : text;
+    final body = (kind == 'created' || kind == 'edited' || kind == 'checklist') ? null : text;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -750,7 +794,7 @@ class _TimelineItem extends StatelessWidget {
                 margin: const EdgeInsets.only(top: 4),
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(10)),
-                child: SelectableText(body),
+                child: MentionText(body),
               ),
             if (photos.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: AttachmentStrip(attachments: photos, size: 64)),
             for (final v in photos.where((p) => p['type'] == 'audio'))

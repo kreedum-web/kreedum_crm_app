@@ -74,6 +74,14 @@ class ColorGuideScreen extends StatelessWidget {
             lead: Icon(Icons.notifications_active_outlined, color: theme.colorScheme.tertiary),
             text: 'Bell = a follow-up reminder is set on this ticket.',
           ),
+          const _Row(
+            lead: SizedBox(width: 110, child: LinearProgressIndicator(value: 0.6, minHeight: 6)),
+            text: 'Checklist progress: how many steps of the ticket are ticked (e.g. 3/5).',
+          ),
+          const _Row(
+            lead: Text('Done in 2d 3h', style: TextStyle(color: Color(0xFF3B8D2F), fontWeight: FontWeight.w600)),
+            text: 'On completed tickets: how long it took from creating to completing.',
+          ),
 
           // 4. Attendance
           const _Section(
@@ -105,6 +113,7 @@ class ColorGuideScreen extends StatelessWidget {
             'ticket_overdue',
             'ticket_assigned',
             'ticket_comment',
+            'ticket_mention',
             'ticket_approval',
             'follow_up_due',
             'ticket_status',
@@ -251,6 +260,7 @@ class _NotifSample extends StatelessWidget {
         'ticket_overdue' => 'Late or not accepted',
         'ticket_assigned' => 'Work given to you',
         'ticket_comment' => 'Someone replied',
+        'ticket_mention' => 'You were @tagged',
         'ticket_approval' => 'Needs approval',
         'follow_up_due' => 'Reminder time',
         'ticket_status' => 'Ticket updated',
