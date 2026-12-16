@@ -58,6 +58,27 @@ class _NotificationBellState extends State<NotificationBell> {
   }
 }
 
+/// Each kind of notification gets its own colour, icon and small label.
+({Color color, IconData icon, String label}) notificationKind(String type) {
+  if (type == 'ticket_overdue' || type == 'ticket_not_accepted') {
+    return (color: const Color(0xFFD64545), icon: Icons.warning_amber_rounded, label: type == 'ticket_overdue' ? 'Overdue' : 'Not accepted');
+  }
+  if (type == 'ticket_assigned' || type == 'ticket_accept') return (color: const Color(0xFF2C62E0), icon: Icons.assignment_ind_outlined, label: 'New task');
+  if (type == 'ticket_comment') return (color: const Color(0xFF7B4FD6), icon: Icons.chat_bubble_outline, label: 'Reply');
+  if (type == 'ticket_approval' || type.contains('review')) return (color: const Color(0xFF0E8C7F), icon: Icons.verified_user_outlined, label: 'Approval');
+  if (type == 'follow_up_due' || (type.contains('reminder') && type.startsWith('ticket'))) {
+    return (color: const Color(0xFFD9A400), icon: Icons.notifications_active_outlined, label: 'Follow-up');
+  }
+  if (type.startsWith('ticket')) return (color: const Color(0xFF3A8D3F), icon: Icons.confirmation_number_outlined, label: 'Ticket');
+  if (type.startsWith('leave')) return (color: const Color(0xFF8E5BC9), icon: Icons.beach_access_outlined, label: 'Leave');
+  if (type.startsWith('check_')) return (color: const Color(0xFF3F51B5), icon: Icons.access_time, label: 'Attendance');
+  if (type.startsWith('face') || type.startsWith('gov_id')) return (color: const Color(0xFF00838F), icon: Icons.face_retouching_natural, label: 'Face / ID');
+  if (type.startsWith('weekly_off')) return (color: const Color(0xFF6D8B2F), icon: Icons.event_repeat, label: 'Weekly off');
+  if (type.startsWith('ring')) return (color: const Color(0xFFE5741C), icon: Icons.campaign_outlined, label: 'Ring');
+  if (type.contains('unlock')) return (color: const Color(0xFF546E7A), icon: Icons.lock_open, label: 'Night lock');
+  return (color: const Color(0xFF757575), icon: Icons.notifications_outlined, label: 'Info');
+}
+
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
 
@@ -103,27 +124,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     openFromNotificationData({...Map<String, dynamic>.from((n['data'] as Map?) ?? {}), 'type': n['type']});
   }
 
-  /// Each kind of notification gets its own colour, icon and small label.
-  static ({Color color, IconData icon, String label}) _kind(String type) {
-    if (type == 'ticket_overdue' || type == 'ticket_not_accepted') {
-      return (color: const Color(0xFFD64545), icon: Icons.warning_amber_rounded, label: type == 'ticket_overdue' ? 'Overdue' : 'Not accepted');
-    }
-    if (type == 'ticket_assigned' || type == 'ticket_accept') return (color: const Color(0xFF2C62E0), icon: Icons.assignment_ind_outlined, label: 'New task');
-    if (type == 'ticket_comment') return (color: const Color(0xFF7B4FD6), icon: Icons.chat_bubble_outline, label: 'Reply');
-    if (type == 'ticket_approval' || type.contains('review')) return (color: const Color(0xFF0E8C7F), icon: Icons.verified_user_outlined, label: 'Approval');
-    if (type == 'follow_up_due' || (type.contains('reminder') && type.startsWith('ticket'))) {
-      return (color: const Color(0xFFD9A400), icon: Icons.notifications_active_outlined, label: 'Follow-up');
-    }
-    if (type.startsWith('ticket')) return (color: const Color(0xFF3A8D3F), icon: Icons.confirmation_number_outlined, label: 'Ticket');
-    if (type.startsWith('leave')) return (color: const Color(0xFF8E5BC9), icon: Icons.beach_access_outlined, label: 'Leave');
-    if (type.startsWith('check_')) return (color: const Color(0xFF3F51B5), icon: Icons.access_time, label: 'Attendance');
-    if (type.startsWith('face') || type.startsWith('gov_id')) return (color: const Color(0xFF00838F), icon: Icons.face_retouching_natural, label: 'Face / ID');
-    if (type.startsWith('weekly_off')) return (color: const Color(0xFF6D8B2F), icon: Icons.event_repeat, label: 'Weekly off');
-    if (type.startsWith('ring')) return (color: const Color(0xFFE5741C), icon: Icons.campaign_outlined, label: 'Ring');
-    if (type.contains('unlock')) return (color: const Color(0xFF546E7A), icon: Icons.lock_open, label: 'Night lock');
-    return (color: const Color(0xFF757575), icon: Icons.notifications_outlined, label: 'Info');
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -147,7 +147,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                           final n = _items[i];
                           final unread = n['read'] != true;
                           final at = DateTime.parse(n['createdAt'] as String).toLocal();
-                          final k = _kind(n['type'] as String? ?? '');
+                          final k = notificationKind(n['type'] as String? ?? '');
                           return Container(
                             // Coloured strip on the left = kind of notification.
                             decoration: BoxDecoration(

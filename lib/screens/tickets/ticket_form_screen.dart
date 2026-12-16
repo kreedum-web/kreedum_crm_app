@@ -213,12 +213,7 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
           gap,
           Text('Priority', style: theme.textTheme.bodySmall),
           const SizedBox(height: 4),
-          SegmentedButton<String>(
-            segments: [for (final p in TicketUi.priorities) ButtonSegment(value: p, label: Text(TicketUi.priorityLabel(p)))],
-            selected: {_priority},
-            showSelectedIcon: false,
-            onSelectionChanged: (s) => setState(() => _priority = s.first),
-          ),
+          PriorityPicker(value: _priority, onChanged: (p) => setState(() => _priority = p)),
           if (me.isAdmin || !_isEdit) ...[
             gap,
             PeoplePickerField(

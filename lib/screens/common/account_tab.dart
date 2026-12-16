@@ -8,6 +8,7 @@ import '../../state/auth_provider.dart';
 import '../../widgets/ui.dart';
 import '../employee/weekly_off_sheet.dart';
 import 'change_password_screen.dart';
+import 'color_guide_screen.dart';
 import 'library_screen.dart';
 import 'profile_photo.dart';
 import 'gov_id_photo.dart';
@@ -130,6 +131,13 @@ class AccountTab extends StatelessWidget {
                   onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LibraryScreen())),
                 ),
               ListTile(
+                leading: const Icon(Icons.palette_outlined),
+                title: const Text('Learn the colours'),
+                subtitle: const Text('What every colour in the app means'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ColorGuideScreen())),
+              ),
+              ListTile(
                 leading: const Icon(Icons.password),
                 title: const Text('Change password'),
                 trailing: const Icon(Icons.chevron_right),
@@ -155,7 +163,7 @@ class AccountTab extends StatelessWidget {
             ]),
           ),
           const SizedBox(height: 16),
-          Text('${AppConfig.appName} · server: ${AppConfig.apiUrl}',
+          Text('${AppConfig.appName} · Developed by Vibhor',
               textAlign: TextAlign.center, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline)),
         ],
       ),

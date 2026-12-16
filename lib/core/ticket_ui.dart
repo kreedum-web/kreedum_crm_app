@@ -114,3 +114,45 @@ class Pill extends StatelessWidget {
     );
   }
 }
+
+/// Four coloured boxes to choose a priority: same colours as the ticket cards.
+class PriorityPicker extends StatelessWidget {
+  const PriorityPicker({super.key, required this.value, required this.onChanged});
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(children: [
+      for (final p in TicketUi.priorities) ...[
+        if (p != TicketUi.priorities.first) const SizedBox(width: 8),
+        Expanded(child: _box(context, p)),
+      ],
+    ]);
+  }
+
+  Widget _box(BuildContext context, String p) {
+    final selected = p == value;
+    final color = TicketUi.priorityColor(p);
+    return Material(
+      color: TicketUi.priorityBg(p),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: selected ? color : Colors.black.withValues(alpha: 0.12), width: selected ? 2.5 : 1),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => onChanged(p),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(selected ? Icons.check_circle : Icons.circle, size: 18, color: color),
+            const SizedBox(height: 4),
+            Text(TicketUi.priorityLabel(p),
+                style: TextStyle(fontWeight: selected ? FontWeight.w700 : FontWeight.w500, color: selected ? color : null)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
