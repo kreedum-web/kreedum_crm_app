@@ -121,8 +121,9 @@ class _TicketFormScreenState extends State<TicketFormScreen> {
   }
 
   Future<void> _addPhoto() async {
-    final a = await pickAttachment(context);
-    if (a != null) setState(() => _attachments.add(a));
+    // Many at once; up to 10 per ticket (a voice note counts as one).
+    final list = await pickAttachments(context, max: 10 - _attachments.length);
+    if (list.isNotEmpty) setState(() => _attachments.addAll(list));
   }
 
   Future<void> _save() async {

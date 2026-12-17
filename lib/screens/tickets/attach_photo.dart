@@ -14,104 +14,188 @@ import '../../services/upload_service.dart';
 import '../../widgets/ui.dart';
 import '../common/photo_capture_screen.dart';
 
-/// Asks "Camera, Gallery or PDF?", uploads the file, and returns the attachment
-/// ({url, name, type}) to send with a ticket, status change or comment. Null if cancelled.
-/// Set [allowPdf] to false where only pictures make sense.
-Future<Map<String, String>?> pickAttachment(BuildContext context, {bool allowPdf = true, String photoPurpose = 'ticket', String pdfPurpose = 'document'}) async {
+/// Asks "Camera, Gallery, PDF or Quick links?", uploads the files, and returns the
+/// attachments ({url, name, type}) to send with a ticket, status change or comment.
+/// Gallery, PDFs and Quick links let you choose MANY at once (up to [max]).
+/// Empty list if cancelled. Set [allowPdf] to false where only pictures make sense.
+Future<List<Map<String, String>>> pickAttachments(
+  BuildContext context, {
+  int max = 10,
+  bool allowPdf = true,
+  bool allowLibrary = true,
+  bool allowLinks = true,
+  String photoPurpose = 'ticket',
+  String pdfPurpose = 'document',
+}) async {
+  if (max <= 0) {
+    showMessage(context, 'Up to 10 files at a time. Remove one to add more.');
+    return const [];
+  }
   final source = await showModalBottomSheet<String>(
     context: context,
     showDragHandle: true,
     builder: (ctx) => SafeArea(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         ListTile(leading: const Icon(Icons.photo_camera_outlined), title: const Text('Take a photo'), onTap: () => Navigator.pop(ctx, 'camera')),
-        ListTile(leading: const Icon(Icons.photo_library_outlined), title: const Text('Photo from gallery'), onTap: () => Navigator.pop(ctx, 'gallery')),
-        if (allowPdf)
-          ListTile(leading: const Icon(Icons.picture_as_pdf_outlined), title: const Text('PDF document'), onTap: () => Navigator.pop(ctx, 'pdf')),
         ListTile(
-          leading: const Icon(Icons.collections_bookmark_outlined),
-          title: const Text('From Quick links & files'),
-          subtitle: const Text('QR codes, catalogues, price lists saved in the app'),
-          onTap: () => Navigator.pop(ctx, 'library'),
+          leading: const Icon(Icons.photo_library_outlined),
+          title: const Text('Photos from gallery'),
+          subtitle: max > 1 ? Text('Choose one or many (up to $max)') : null,
+          onTap: () => Navigator.pop(ctx, 'gallery'),
         ),
+        if (allowPdf)
+          ListTile(
+            leading: const Icon(Icons.picture_as_pdf_outlined),
+            title: const Text('PDF documents'),
+            subtitle: max > 1 ? const Text('Choose one or many') : null,
+            onTap: () => Navigator.pop(ctx, 'pdf'),
+          ),
+        if (allowLibrary)
+          ListTile(
+            leading: const Icon(Icons.collections_bookmark_outlined),
+            title: const Text('From Quick links & files'),
+            subtitle: const Text('QR codes, catalogues, price lists, links: tick many'),
+            onTap: () => Navigator.pop(ctx, 'library'),
+          ),
       ]),
     ),
   );
-  if (source == null || !context.mounted) return null;
-  if (source == 'pdf') return pickPdf(context, purpose: pdfPurpose);
-  if (source == 'library') return pickFromLibrary(context, allowPdf: allowPdf);
+  if (source == null || !context.mounted) return const [];
+  if (source == 'pdf') return pickPdfs(context, purpose: pdfPurpose, max: max);
+  if (source == 'library') return pickFromLibrary(context, allowPdf: allowPdf, allowLinks: allowLinks, max: max);
 
-  String? path;
+  List<String> paths;
   if (source == 'camera') {
-    path = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const PhotoCaptureScreen()));
+    final path = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const PhotoCaptureScreen()));
+    paths = [if (path != null) path];
   } else {
-    // Android's photo picker: no storage permission needed.
-    final file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 2000, imageQuality: 85);
-    path = file?.path;
+    // Android's photo picker: no storage permission needed. Many at once.
+    final List<XFile> files;
+    if (max == 1) {
+      final f = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 2000, imageQuality: 85);
+      files = [if (f != null) f];
+    } else {
+      files = await ImagePicker().pickMultiImage(maxWidth: 2000, imageQuality: 85);
+    }
+    paths = files.map((f) => f.path).toList();
   }
-  if (path == null || !context.mounted) return null;
-  return _uploading(context, () => UploadService.uploadPhoto(path!, purpose: photoPurpose), name: 'photo', type: 'image');
+  if (paths.isEmpty || !context.mounted) return const [];
+  if (paths.length > max) {
+    showMessage(context, 'Only the first $max photos were added');
+    paths = paths.take(max).toList();
+  }
+  return _uploadAll(context, [
+    for (final path in paths) (name: 'photo', type: 'image', upload: () => UploadService.uploadPhoto(path, purpose: photoPurpose)),
+  ]);
+}
+
+/// One file at a time (older screens). Null if cancelled.
+Future<Map<String, String>?> pickAttachment(BuildContext context, {bool allowPdf = true, String photoPurpose = 'ticket', String pdfPurpose = 'document'}) async {
+  final list = await pickAttachments(context, max: 1, allowPdf: allowPdf, photoPurpose: photoPurpose, pdfPurpose: pdfPurpose);
+  return list.isEmpty ? null : list.first;
 }
 
 /// Old name kept so existing screens still work.
 Future<Map<String, String>?> pickTicketPhoto(BuildContext context) => pickAttachment(context);
 
-/// Lets the person choose a PDF from their phone and uploads it.
-Future<Map<String, String>?> pickPdf(BuildContext context, {String purpose = 'document'}) async {
+/// Lets the person choose PDFs from their phone (one or many) and uploads them.
+Future<List<Map<String, String>>> pickPdfs(BuildContext context, {String purpose = 'document', int max = 10}) async {
   // Returns an empty list (or null on some versions) when the person cancels.
-  final List<PlatformFile> files = (await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['pdf'])) ?? const [];
-  if (files.isEmpty || !context.mounted) return null;
-  final f = files.first;
-  final bytes = await f.readAsBytes();
-  if (!context.mounted) return null;
-  return _uploading(context, () => UploadService.uploadBytes(bytes, filename: f.name, purpose: purpose), name: f.name, type: 'pdf');
-}
-
-Future<Map<String, String>?> _uploading(BuildContext context, Future<String> Function() upload, {required String name, required String type}) async {
-  final messenger = ScaffoldMessenger.of(context);
-  messenger.showSnackBar(SnackBar(content: Text(type == 'pdf' ? 'Uploading PDF…' : 'Uploading photo…'), duration: const Duration(seconds: 60)));
-  try {
-    final url = await upload();
-    messenger.hideCurrentSnackBar();
-    return {'url': url, 'name': name, 'type': type};
-  } catch (e) {
-    messenger.hideCurrentSnackBar();
-    if (context.mounted) showError(context, e);
-    return null;
+  List<PlatformFile> files =
+      (await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['pdf'], allowMultiple: max > 1)) ?? const [];
+  if (files.isEmpty || !context.mounted) return const [];
+  if (files.length > max) {
+    showMessage(context, 'Only the first $max PDFs were added');
+    files = files.take(max).toList();
   }
+  return _uploadAll(context, [
+    for (final f in files)
+      (
+        name: f.name,
+        type: 'pdf',
+        upload: () async => UploadService.uploadBytes(await f.readAsBytes(), filename: f.name, purpose: purpose),
+      ),
+  ]);
 }
 
-/// Picks an image or PDF already saved in Quick links & files (no new upload).
-Future<Map<String, String>?> pickFromLibrary(BuildContext context, {bool allowPdf = true}) async {
+/// One PDF (older screens). Null if cancelled.
+Future<Map<String, String>?> pickPdf(BuildContext context, {String purpose = 'document'}) async {
+  final list = await pickPdfs(context, purpose: purpose, max: 1);
+  return list.isEmpty ? null : list.first;
+}
+
+typedef _Upload = ({String name, String type, Future<String> Function() upload});
+
+/// Uploads one after another, showing "Uploading 2 of 5…". Returns the ones that worked.
+Future<List<Map<String, String>>> _uploadAll(BuildContext context, List<_Upload> jobs) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final done = <Map<String, String>>[];
+  var failed = 0;
+  Object? lastError;
+  for (var i = 0; i < jobs.length; i++) {
+    final job = jobs[i];
+    final what = job.type == 'pdf' ? 'PDF' : 'photo';
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(jobs.length == 1 ? 'Uploading $what…' : 'Uploading ${i + 1} of ${jobs.length}…'),
+        duration: const Duration(seconds: 60),
+      ));
+    try {
+      done.add({'url': await job.upload(), 'name': job.name, 'type': job.type});
+    } catch (e) {
+      failed++;
+      lastError = e;
+    }
+  }
+  messenger.hideCurrentSnackBar();
+  if (failed > 0 && context.mounted) {
+    if (jobs.length == 1) {
+      showError(context, lastError!);
+    } else {
+      showMessage(context, '$failed of ${jobs.length} files could not be uploaded. Check the internet and try again.');
+    }
+  }
+  return done;
+}
+
+/// Picks images, PDFs and links already saved in Quick links & files (no new upload).
+/// Tick as many as you like (up to [max]).
+Future<List<Map<String, String>>> pickFromLibrary(BuildContext context, {bool allowPdf = true, bool allowLinks = true, int max = 10}) async {
   List<Map<String, dynamic>> items;
   try {
     await Categories.load(Categories.library).catchError((_) => <Category>[]);
     final res = await ApiClient.instance.get('/resources');
     items = [
       for (final r in res['resources'] as List)
-        if ((r as Map)['kind'] == 'image' || (allowPdf && r['kind'] == 'pdf')) Map<String, dynamic>.from(r),
+        if ((r as Map)['kind'] == 'image' || (allowPdf && r['kind'] == 'pdf') || (allowLinks && r['kind'] == 'link'))
+          Map<String, dynamic>.from(r),
     ];
   } catch (e) {
     if (context.mounted) showError(context, e);
-    return null;
+    return const [];
   }
-  if (!context.mounted) return null;
-  final picked = await showModalBottomSheet<Map<String, dynamic>>(
+  if (!context.mounted) return const [];
+  final picked = await showModalBottomSheet<List<Map<String, dynamic>>>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (_) => _LibraryPickSheet(items: items),
+    builder: (_) => _LibraryPickSheet(items: items, max: max),
   );
-  if (picked == null) return null;
-  return {
-    'url': picked['url'] as String,
-    'name': picked['title'] as String? ?? 'file',
-    'type': picked['kind'] == 'pdf' ? 'pdf' : 'image',
-  };
+  return [
+    for (final r in picked ?? const <Map<String, dynamic>>[])
+      {
+        'url': r['url'] as String,
+        'name': r['title'] as String? ?? 'file',
+        'type': switch (r['kind']) { 'pdf' => 'pdf', 'link' => 'link', _ => 'image' },
+      },
+  ];
 }
 
 class _LibraryPickSheet extends StatefulWidget {
-  const _LibraryPickSheet({required this.items});
+  const _LibraryPickSheet({required this.items, required this.max});
   final List<Map<String, dynamic>> items;
+  final int max;
 
   @override
   State<_LibraryPickSheet> createState() => _LibraryPickSheetState();
@@ -119,6 +203,35 @@ class _LibraryPickSheet extends StatefulWidget {
 
 class _LibraryPickSheetState extends State<_LibraryPickSheet> {
   String _q = '';
+  final List<Map<String, dynamic>> _chosen = []; // in the order they were ticked
+
+  bool _isChosen(Map r) => _chosen.any((c) => c['id'] == r['id']);
+
+  void _toggle(Map<String, dynamic> r) {
+    if (widget.max == 1) {
+      Navigator.pop(context, [r]); // only one allowed: pick it straight away
+      return;
+    }
+    setState(() {
+      if (_isChosen(r)) {
+        _chosen.removeWhere((c) => c['id'] == r['id']);
+      } else if (_chosen.length < widget.max) {
+        _chosen.add(r);
+      } else {
+        showMessage(context, 'Up to ${widget.max} at a time');
+      }
+    });
+  }
+
+  Widget _leading(Map r) => switch (r['kind']) {
+        'pdf' => const Icon(Icons.picture_as_pdf, color: Colors.red),
+        'link' => const Icon(Icons.link, color: Color(0xFF2C62E0)),
+        _ => ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: Image.network(r['url'] as String, width: 44, height: 44, fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const Icon(Icons.image_outlined)),
+          ),
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -130,11 +243,14 @@ class _LibraryPickSheetState extends State<_LibraryPickSheet> {
     }).toList();
     return SafeArea(
       child: SizedBox(
-        height: MediaQuery.of(context).size.height * 0.75,
+        height: MediaQuery.of(context).size.height * 0.8,
         child: Column(children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Align(alignment: Alignment.centerLeft, child: Text('Quick links & files', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600))),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Row(children: [
+              const Expanded(child: Text('Quick links & files', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600))),
+              if (widget.max > 1) Text('Tick one or many', style: Theme.of(context).textTheme.bodySmall),
+            ]),
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -149,19 +265,27 @@ class _LibraryPickSheetState extends State<_LibraryPickSheet> {
                 : ListView(children: [
                     for (final r in list)
                       ListTile(
-                        leading: r['kind'] == 'pdf'
-                            ? const Icon(Icons.picture_as_pdf, color: Colors.red)
-                            : ClipRRect(
-                                borderRadius: BorderRadius.circular(6),
-                                child: Image.network(r['url'] as String, width: 44, height: 44, fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) => const Icon(Icons.image_outlined)),
-                              ),
+                        leading: _leading(r),
                         title: Text(r['title'] as String? ?? ''),
                         subtitle: Text(Categories.nameOf(Categories.library, r['category'] as String? ?? 'other')),
-                        onTap: () => Navigator.pop(context, r),
+                        trailing: widget.max > 1 ? Checkbox(value: _isChosen(r), onChanged: (_) => _toggle(r)) : null,
+                        selected: _isChosen(r),
+                        onTap: () => _toggle(r),
                       ),
                   ]),
           ),
+          if (widget.max > 1)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: _chosen.isEmpty ? null : () => Navigator.pop(context, _chosen),
+                  icon: const Icon(Icons.check),
+                  label: Text(_chosen.isEmpty ? 'Tick the ones to add' : 'Add ${_chosen.length}'),
+                ),
+              ),
+            ),
         ]),
       ),
     );
@@ -169,9 +293,15 @@ class _LibraryPickSheetState extends State<_LibraryPickSheet> {
 }
 
 /// Downloads a photo or PDF from a ticket and opens the share sheet (WhatsApp etc.).
+/// A link is shared as text.
 Future<void> shareAttachment(BuildContext context, Map<String, dynamic> a) async {
   final url = a['url'] as String?;
   if (url == null) return;
+  if (a['type'] == 'link') {
+    final name = a['name'] as String?;
+    await SharePlus.instance.share(ShareParams(text: name == null || name.isEmpty ? url : '$name\n$url'));
+    return;
+  }
   final messenger = ScaffoldMessenger.of(context);
   messenger.showSnackBar(const SnackBar(content: Text('Preparing to share…'), duration: Duration(seconds: 30)));
   try {
@@ -204,7 +334,7 @@ Future<void> openExternal(BuildContext context, String url) async {
   }
 }
 
-bool isPdf(Map<String, dynamic> a) => a['type'] == 'pdf' || (a['url'] as String? ?? '').toLowerCase().endsWith('.pdf');
+bool isPdf(Map<String, dynamic> a) => a['type'] == 'pdf' || (a['type'] != 'link' && (a['url'] as String? ?? '').toLowerCase().endsWith('.pdf'));
 
 /// Row of attachments: photo thumbnails and PDF tiles. Tap a photo to view it
 /// full screen, a PDF to open it. Optional remove button.
@@ -229,7 +359,22 @@ class AttachmentStrip extends StatelessWidget {
         itemBuilder: (_, i) {
           final a = list[i];
           final url = a['url'] as String;
-          final Widget tile = isPdf(a)
+          final Widget tile = a['type'] == 'link'
+              ? GestureDetector(
+                  onTap: () => openExternal(context, url),
+                  onLongPress: () => shareAttachment(context, a), // share the link on WhatsApp etc.
+                  child: Container(
+                    width: size * 1.6,
+                    height: size,
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(color: theme.colorScheme.primaryContainer.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(10)),
+                    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      Icon(Icons.link, color: theme.colorScheme.primary, size: size * 0.35),
+                      Text(a['name'] as String? ?? 'Link', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
+                    ]),
+                  ),
+                )
+              : isPdf(a)
               ? GestureDetector(
                   onTap: () => openExternal(context, url),
                   onLongPress: () => shareAttachment(context, a), // share on WhatsApp etc.

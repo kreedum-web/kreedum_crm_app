@@ -73,33 +73,63 @@ class _LibraryScreenState extends State<LibraryScreen> {
   // ---- admin: add / delete -------------------------------------------------
 
   Future<void> _add(String kind) async {
-    Map<String, String>? file;
+    // Photos and PDFs: choose one or many at once (up to 20).
+    List<Map<String, String>> files = const [];
     if (kind == 'image') {
-      file = await pickAttachment(context, allowPdf: false, photoPurpose: 'library');
+      files = await pickAttachments(context, max: 20, allowPdf: false, allowLibrary: false, photoPurpose: 'library');
     } else if (kind == 'pdf') {
-      file = await pickPdf(context, purpose: 'library_doc');
+      files = await pickPdfs(context, purpose: 'library_doc', max: 20);
     }
-    if (!mounted || (kind != 'link' && file == null)) return;
+    if (!mounted || (kind != 'link' && files.isEmpty)) return;
+    final first = files.isEmpty ? null : files.first;
 
     final result = await showModalBottomSheet<Map<String, String>>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _AddSheet(kind: kind, presetTitle: file?['name'] == 'photo' ? null : file?['name'], presetCategory: _category),
+      builder: (_) => _AddSheet(
+        kind: kind,
+        count: files.length,
+        presetTitle: files.length == 1 && first?['name'] != 'photo' ? first?['name'] : null,
+        presetCategory: _category,
+      ),
     );
     if (result == null) return;
+
+    // One item per file. Many photos: "Name 1", "Name 2"…; many PDFs keep their file names.
+    final List<Map<String, String>> toSave = kind == 'link'
+        ? [{'title': result['title']!, 'url': result['url']!}]
+        : [
+            for (var i = 0; i < files.length; i++)
+              {
+                'title': files.length == 1
+                    ? result['title']!
+                    : kind == 'pdf'
+                        ? files[i]['name']!.replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '')
+                        : '${result['title']} ${i + 1}',
+                'url': files[i]['url']!,
+              },
+          ];
+    var category = result['category']; // a key, or the name of a NEW category
+    var saved = 0;
     try {
-      await ApiClient.instance.post('/resources', {
-        'kind': kind,
-        'title': result['title'],
-        'url': kind == 'link' ? result['url'] : file!['url'],
-        if ((result['note'] ?? '').isNotEmpty) 'note': result['note'],
-        'category': result['category'], // a key, or the name of a NEW category
-      });
-      _load();
+      for (final item in toSave) {
+        final res = await ApiClient.instance.post('/resources', {
+          'kind': kind,
+          'title': item['title'],
+          'url': item['url'],
+          if ((result['note'] ?? '').isNotEmpty) 'note': result['note'],
+          'category': category,
+        });
+        // A new category is made by the first item: the rest use its key (no duplicates).
+        category = ((res['resource'] as Map?)?['category'] as String?) ?? category;
+        saved++;
+      }
+      if (mounted && toSave.length > 1) showMessage(context, 'Added $saved items');
     } catch (e) {
       if (mounted) showError(context, e);
     }
+    _load();
   }
 
   // Admin: change name, category, note (and the address of a link).
@@ -345,8 +375,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
 /// Admin: title (+ link) (+ note) for a new library item.
 class _AddSheet extends StatefulWidget {
-  const _AddSheet({required this.kind, this.presetTitle, this.presetCategory, this.existing});
+  const _AddSheet({required this.kind, this.presetTitle, this.presetCategory, this.existing, this.count = 1});
   final String kind;
+  final int count; // adding many files at once
   final String? presetTitle;
   final String? presetCategory;
   final Map<String, dynamic>? existing; // editing an item
@@ -410,9 +441,19 @@ class _AddSheetState extends State<_AddSheet> {
       child: Form(
         key: _formKey,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('${editing ? 'Edit' : 'Add'} $label', style: Theme.of(context).textTheme.titleLarge),
+          Text(widget.count > 1 ? 'Add ${widget.count} ${label}s' : '${editing ? 'Edit' : 'Add'} $label', style: Theme.of(context).textTheme.titleLarge),
+          if (widget.count > 1)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                widget.kind == 'pdf'
+                    ? 'Each PDF keeps its own file name. Choose the category for all of them.'
+                    : 'They will be named "Name 1", "Name 2"… You can rename any of them later.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
           const SizedBox(height: 14),
-          TextFormField(
+          if (!(widget.count > 1 && widget.kind == 'pdf')) TextFormField(
             controller: _title,
             textCapitalization: TextCapitalization.sentences,
             decoration: InputDecoration(labelText: 'Name', hintText: widget.kind == 'image' ? 'e.g. UPI payment QR' : 'e.g. Product catalogue'),

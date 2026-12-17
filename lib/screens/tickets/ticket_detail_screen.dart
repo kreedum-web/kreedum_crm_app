@@ -441,11 +441,12 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
                   ),
                 Row(children: [
                   IconButton(
-                    tooltip: 'Attach photo or PDF',
+                    tooltip: 'Attach photos, PDFs or links',
                     icon: const Icon(Icons.attach_file),
                     onPressed: () async {
-                      final p = await pickAttachment(context);
-                      if (p != null) setState(() => _commentPhotos.add(p));
+                      // Many at once; up to 10 per comment.
+                      final list = await pickAttachments(context, max: 10 - _commentPhotos.length);
+                      if (list.isNotEmpty) setState(() => _commentPhotos.addAll(list));
                     },
                   ),
                   IconButton(
@@ -899,11 +900,11 @@ class _StatusSheetState extends State<_StatusSheet> {
           Row(children: [
             TextButton.icon(
               onPressed: () async {
-                final p = await pickAttachment(context);
-                if (p != null) setState(() => _photos.add(p));
+                final list = await pickAttachments(context, max: 10 - _photos.length);
+                if (list.isNotEmpty) setState(() => _photos.addAll(list));
               },
               icon: const Icon(Icons.attach_file),
-              label: const Text('Attach photo or PDF'),
+              label: const Text('Attach photos, PDFs or links'),
             ),
           ]),
           AttachmentStrip(attachments: _photos, size: 56, onRemove: (i) => setState(() => _photos.removeAt(i))),
