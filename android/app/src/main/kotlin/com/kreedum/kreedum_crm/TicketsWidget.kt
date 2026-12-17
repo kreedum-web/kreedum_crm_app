@@ -1,5 +1,6 @@
 package com.kreedum.kreedum_crm
 
+import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -7,6 +8,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -36,6 +38,11 @@ class TicketsWidget : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
+        if (intent.action == ACTION_FILTER) {
+            // Tapped Open / Overdue / To accept: show those tickets (no internet needed).
+            prefs(context).edit().putString(KEY_FILTER, intent.getStringExtra("filter") ?: "all").apply()
+            render(context)
+        }
         if (intent.action == ACTION_REFRESH) {
             prefs(context).edit().putString(KEY_STATE, "loading").apply()
             render(context)
@@ -45,6 +52,8 @@ class TicketsWidget : AppWidgetProvider() {
 
     companion object {
         const val ACTION_REFRESH = "com.kreedum.kreedum_crm.WIDGET_REFRESH"
+        const val ACTION_FILTER = "com.kreedum.kreedum_crm.WIDGET_FILTER"
+        private const val KEY_FILTER = "filter" // all | overdue | toAccept
         private const val PREFS = "kreedum_widget"
         private const val KEY_TOKEN = "token"
         private const val KEY_API = "api"
@@ -147,15 +156,30 @@ class TicketsWidget : AppWidgetProvider() {
                     putExtra(TaskAlarmNotifier.EXTRA_ACCEPT, false)
                 }
             }
-            return PendingIntent.getActivity(context, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            // Android 15+ blocks opening an app from a widget tap unless the app that
+            // made the tap action allows it. This "allowed" is why taps now work.
+            val options = if (Build.VERSION.SDK_INT >= 35) {
+                @Suppress("DEPRECATION")
+                ActivityOptions.makeBasic()
+                    .setPendingIntentCreatorBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                    .toBundle()
+            } else {
+                null
+            }
+            return PendingIntent.getActivity(
+                context, requestCode, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE, options
+            )
         }
 
-        private fun dueText(iso: String): String? {
+        // "Due 18 Dec, 6:00 PM", or "Overdue since 14 Dec" when the time has passed.
+        private fun dueText(iso: String, overdue: Boolean): String? {
             return try {
                 val parser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
                 parser.timeZone = TimeZone.getTimeZone("UTC")
                 val d: Date = parser.parse(iso.take(19)) ?: return null
-                "Due " + SimpleDateFormat("d MMM, h:mm a", Locale.ENGLISH).format(d)
+                if (overdue) "OVERDUE since " + SimpleDateFormat("d MMM", Locale.ENGLISH).format(d)
+                else "Due " + SimpleDateFormat("d MMM, h:mm a", Locale.ENGLISH).format(d)
             } catch (e: Exception) {
                 null
             }
@@ -169,7 +193,20 @@ class TicketsWidget : AppWidgetProvider() {
             val state = p.getString(KEY_STATE, if (p.getString(KEY_TOKEN, null) == null) "loggedOut" else "loading")
             val views = RemoteViews(context.packageName, R.layout.tickets_widget)
 
+            views.setOnClickPendingIntent(R.id.w_root, openApp(context, null, 9003)) // empty space: open the app
             views.setOnClickPendingIntent(R.id.w_header, openApp(context, null, 9000))
+            // The three numbers are tabs: they choose which tickets the list shows.
+            val tabs = listOf(Triple(R.id.w_open, "all", 9010), Triple(R.id.w_overdue, "overdue", 9011), Triple(R.id.w_accept, "toAccept", 9012))
+            val filter = p.getString(KEY_FILTER, "all") ?: "all"
+            for ((id, f, code) in tabs) {
+                val tap = Intent(context, TicketsWidget::class.java).setAction(ACTION_FILTER).putExtra("filter", f)
+                views.setOnClickPendingIntent(
+                    id,
+                    PendingIntent.getBroadcast(context, code, tap, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                )
+                // Selected tab: light blue box behind it.
+                views.setInt(id, "setBackgroundColor", if (f == filter) Color.parseColor("#E3EBFD") else Color.TRANSPARENT)
+            }
             val refresh = Intent(context, TicketsWidget::class.java).setAction(ACTION_REFRESH)
             views.setOnClickPendingIntent(
                 R.id.w_refresh,
@@ -202,14 +239,24 @@ class TicketsWidget : AppWidgetProvider() {
             views.setTextViewText(R.id.w_overdue, "${counts.optInt("overdue")}\nOverdue")
             views.setTextViewText(R.id.w_accept, "${counts.optInt("toAccept")}\nTo accept")
 
-            val tickets = data.optJSONArray("tickets")
-            val n = tickets?.length() ?: 0
+            val all = data.optJSONArray("tickets")
+            val tickets = mutableListOf<JSONObject>()
+            for (i in 0 until (all?.length() ?: 0)) {
+                val t = all!!.getJSONObject(i)
+                val keep = when (filter) {
+                    "overdue" -> t.optBoolean("overdue")
+                    "toAccept" -> t.optBoolean("toAccept")
+                    else -> true
+                }
+                if (keep) tickets.add(t)
+            }
+            val n = tickets.size
             for (i in ROWS.indices) {
                 if (i >= n) {
                     views.setViewVisibility(ROWS[i], View.GONE)
                     continue
                 }
-                val t = tickets!!.getJSONObject(i)
+                val t = tickets[i]
                 val priority = t.optString("priority", "medium")
                 views.setViewVisibility(ROWS[i], View.VISIBLE)
                 views.setInt(ROWS[i], "setBackgroundColor", rowColor(priority))
@@ -217,13 +264,22 @@ class TicketsWidget : AppWidgetProvider() {
                 views.setTextViewText(TITLES[i], "${t.optString("code")}  ${t.optString("title")}")
                 val parts = mutableListOf(priority.replaceFirstChar { it.uppercase() })
                 if (t.optBoolean("toAccept")) parts.add("Tap to accept")
-                if (!t.isNull("dueAt")) dueText(t.optString("dueAt"))?.let { parts.add(if (t.optBoolean("overdue")) "OVERDUE" else it) }
+                if (!t.isNull("dueAt")) dueText(t.optString("dueAt"), t.optBoolean("overdue"))?.let { parts.add(it) }
                 views.setTextViewText(SUBS[i], parts.joinToString(" · "))
                 views.setTextColor(SUBS[i], if (t.optBoolean("overdue")) Color.parseColor("#D64545") else Color.parseColor("#5F5E5A"))
                 views.setOnClickPendingIntent(ROWS[i], openApp(context, t.optString("id"), 9100 + i))
             }
             views.setViewVisibility(R.id.w_message, if (n == 0) View.VISIBLE else View.GONE)
-            if (n == 0) views.setTextViewText(R.id.w_message, "No open tickets 🎉")
+            if (n == 0) {
+                views.setTextViewText(
+                    R.id.w_message,
+                    when (filter) {
+                        "overdue" -> "Nothing overdue 👍"
+                        "toAccept" -> "Nothing waiting for you to accept"
+                        else -> "No open tickets assigned to you 🎉"
+                    }
+                )
+            }
 
             val time = p.getLong(KEY_TIME, 0)
             val label = if (time == 0L) "" else SimpleDateFormat("h:mm a", Locale.ENGLISH).format(Date(time))
@@ -233,7 +289,7 @@ class TicketsWidget : AppWidgetProvider() {
                     "offline" -> "Offline · $label"
                     "locked" -> "Locked · $label"
                     "loading" -> "Updating…"
-                    else -> label
+                    else -> if (label.isEmpty()) "" else "Updated $label"
                 }
             )
             manager.updateAppWidget(ids, views)
