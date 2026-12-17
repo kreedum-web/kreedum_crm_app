@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../core/api_client.dart';
 import 'notification_router.dart';
+import 'home_widget.dart';
 import 'task_alarm.dart';
 import '../widgets/in_app_banner.dart';
 
@@ -67,6 +68,15 @@ class PushService {
 
     _messageSub ??= FirebaseMessaging.onMessage.listen((message) {
       _incoming.add(message);
+      final type = message.data['type']?.toString() ?? '';
+      // Silent "reload the widget" push: nothing to show.
+      if (type == 'widget_refresh') {
+        HomeWidget.refresh();
+        return;
+      }
+      // With the app open Android plays no sound, so play the check-in sounds here.
+      if (type == 'check_in') HomeWidget.playSound('admin_checkin_notification');
+      if (type == 'check_in_reminder') HomeWidget.playSound('employee_checkin_notification');
       // A task waiting to be accepted: the ringing notification is already shown by
       // Android (TaskAlarmNotifier.kt); also show a popup with Accept.
       if (message.data['type'] == 'ticket_accept') {

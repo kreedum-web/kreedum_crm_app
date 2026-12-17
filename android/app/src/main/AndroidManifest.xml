@@ -59,6 +59,18 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+        <!-- Home-screen widget "My tickets" (TicketsWidget.kt). -->
+        <receiver
+            android:name=".TicketsWidget"
+            android:exported="false"
+            android:label="Kreedum tickets">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tickets_widget_info" />
+        </receiver>
         <!-- Pushes without a channel go to our normal channel (made in MainActivity). -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"

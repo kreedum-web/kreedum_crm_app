@@ -4,6 +4,9 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.ContactsContract
@@ -64,6 +67,20 @@ class MainActivity : FlutterActivity() {
                     "takeLaunch" -> {
                         result.success(pendingLaunch)
                         pendingLaunch = null
+                    }
+                    // Home-screen widget: login (token) / logout (null), and "reload now".
+                    "widgetSession" -> {
+                        TicketsWidget.setSession(this@MainActivity, call.argument<String>("token"), call.argument<String>("apiUrl"))
+                        result.success(null)
+                    }
+                    "widgetRefresh" -> {
+                        TicketsWidget.refresh(this@MainActivity)
+                        result.success(null)
+                    }
+                    // Plays res/raw/<name> once (check-in sounds while the app is open).
+                    "playSound" -> {
+                        playRaw(this@MainActivity, call.argument<String>("name") ?: "")
+                        result.success(null)
                     }
                     else -> result.notImplemented()
                 }
@@ -132,7 +149,48 @@ class MainActivity : FlutterActivity() {
                     description = "Tickets, leave, attendance reminders"
                 }
             )
+            // Check-in sounds. The ids must match the server (src/services/push.js).
+            // Android fixes a channel's sound when it is first made: to change a sound
+            // file later, also change the id (v2, v3…) here and on the server.
+            soundChannel(context, nm, "checkin_admin_v1", "Employee check-ins",
+                "When an employee checks in (admin)", "admin_checkin_notification")
+            soundChannel(context, nm, "checkin_reminder_v1", "Check-in reminder",
+                "Reminder to check in when your shift starts", "employee_checkin_notification")
             TaskAlarmNotifier.createChannel(context)
+        }
+
+        // res/raw/<name>.mp3 as a channel sound. If the file is missing, the phone's
+        // normal notification sound is used (no crash, no build error).
+        private fun soundChannel(context: Context, nm: NotificationManager, id: String, name: String, about: String, sound: String) {
+            if (nm.getNotificationChannel(id) != null) return
+            val res = context.resources.getIdentifier(sound, "raw", context.packageName)
+            nm.createNotificationChannel(
+                NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = about
+                    if (res != 0) {
+                        setSound(
+                            Uri.parse("android.resource://${context.packageName}/$res"),
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build()
+                        )
+                    }
+                }
+            )
+        }
+
+        fun playRaw(context: Context, name: String) {
+            val res = context.resources.getIdentifier(name, "raw", context.packageName)
+            if (res == 0) return
+            try {
+                MediaPlayer.create(context, res)?.apply {
+                    setOnCompletionListener { it.release() }
+                    start()
+                }
+            } catch (e: Exception) {
+                // a sound is never worth a crash
+            }
         }
     }
 }

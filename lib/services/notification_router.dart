@@ -29,7 +29,8 @@ bool openFromNotificationData(Map<String, dynamic> data) {
   }
   // A night-locked employee asked to use the app: their profile has the Unlock buttons.
   final employeeId = data['employeeId']?.toString();
-  if (type == 'unlock_request' && employeeId != null) {
+  // Night unlock request, or "Rishu checked in": open that employee's profile.
+  if ((type == 'unlock_request' || type == 'check_in') && employeeId != null) {
     nav.push(MaterialPageRoute(builder: (_) => EmployeeProfileScreen(employeeId: employeeId)));
     return true;
   }

@@ -12,6 +12,7 @@ import 'services/notification_router.dart';
 import 'services/push_service.dart';
 import 'state/auth_provider.dart';
 import 'screens/employee/night_lock_screen.dart';
+import 'services/home_widget.dart';
 
 Future<void> main() async {
   // Needed before using plugins (Firebase, secure storage) in main().
@@ -76,7 +77,10 @@ class _RootState extends State<_Root> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final auth = context.read<AuthProvider>();
-    if (state == AppLifecycleState.resumed && auth.status == AuthStatus.loggedIn) auth.refreshMe();
+    if (state == AppLifecycleState.resumed && auth.status == AuthStatus.loggedIn) {
+      auth.refreshMe();
+      HomeWidget.refresh(); // home-screen widget
+    }
   }
 
   @override
