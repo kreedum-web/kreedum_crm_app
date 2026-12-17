@@ -233,6 +233,9 @@ class TicketsWidget : AppWidgetProvider() {
                 return
             }
 
+            // Admin: "All tickets", employee: "My tickets" (the server decides).
+            views.setTextViewText(R.id.w_heading, data.optString("title", "My tickets"))
+            val admin = data.optString("title") == "All tickets"
             val counts = data.optJSONObject("counts") ?: JSONObject()
             views.setViewVisibility(R.id.w_counts, View.VISIBLE)
             views.setTextViewText(R.id.w_open, "${counts.optInt("active")}\nOpen")
@@ -263,7 +266,7 @@ class TicketsWidget : AppWidgetProvider() {
                 views.setInt(BARS[i], "setBackgroundColor", barColor(priority))
                 views.setTextViewText(TITLES[i], "${t.optString("code")}  ${t.optString("title")}")
                 val parts = mutableListOf(priority.replaceFirstChar { it.uppercase() })
-                if (t.optBoolean("toAccept")) parts.add("Tap to accept")
+                if (t.optBoolean("toAccept")) parts.add(if (admin) "Not accepted yet" else "Tap to accept")
                 if (!t.isNull("dueAt")) dueText(t.optString("dueAt"), t.optBoolean("overdue"))?.let { parts.add(it) }
                 views.setTextViewText(SUBS[i], parts.joinToString(" · "))
                 views.setTextColor(SUBS[i], if (t.optBoolean("overdue")) Color.parseColor("#D64545") else Color.parseColor("#5F5E5A"))
@@ -275,8 +278,8 @@ class TicketsWidget : AppWidgetProvider() {
                     R.id.w_message,
                     when (filter) {
                         "overdue" -> "Nothing overdue 👍"
-                        "toAccept" -> "Nothing waiting for you to accept"
-                        else -> "No open tickets assigned to you 🎉"
+                        "toAccept" -> if (admin) "Every task has been accepted" else "Nothing waiting for you to accept"
+                        else -> if (admin) "No open tickets 🎉" else "No open tickets assigned to you 🎉"
                     }
                 )
             }
