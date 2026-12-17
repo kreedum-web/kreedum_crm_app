@@ -81,7 +81,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
       files = await pickPdfs(context, purpose: 'library_doc', max: 20);
     }
     if (!mounted || (kind != 'link' && files.isEmpty)) return;
-    final first = files.isEmpty ? null : files.first;
+    // One file: suggest its name as the title (a PDF's file name; photos have none).
+    final String? firstName = files.length == 1 && files.first['name'] != 'photo' ? files.first['name'] : null;
 
     final result = await showModalBottomSheet<Map<String, String>>(
       context: context,
@@ -90,7 +91,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       builder: (_) => _AddSheet(
         kind: kind,
         count: files.length,
-        presetTitle: files.length == 1 && first?['name'] != 'photo' ? first?['name'] : null,
+        presetTitle: firstName,
         presetCategory: _category,
       ),
     );

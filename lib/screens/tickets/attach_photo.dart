@@ -100,9 +100,8 @@ Future<Map<String, String>?> pickTicketPhoto(BuildContext context) => pickAttach
 
 /// Lets the person choose PDFs from their phone (one or many) and uploads them.
 Future<List<Map<String, String>>> pickPdfs(BuildContext context, {String purpose = 'document', int max = 10}) async {
-  // Returns an empty list (or null on some versions) when the person cancels.
-  List<PlatformFile> files =
-      (await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['pdf'], allowMultiple: max > 1)) ?? const [];
+  // file_picker 13: pickFiles() always lets you choose one or many. Empty list if cancelled.
+  List<PlatformFile> files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['pdf']);
   if (files.isEmpty || !context.mounted) return const [];
   if (files.length > max) {
     showMessage(context, 'Only the first $max PDFs were added');
