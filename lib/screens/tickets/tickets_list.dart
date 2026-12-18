@@ -42,6 +42,10 @@ class _TicketsListState extends State<TicketsList> {
   String? _error;
   int _followUpsDue = 0;
   final _scroll = ScrollController();
+  // Sorted by priority: tickets sit under "Urgent (3) / High (5)…" headings you can open or close.
+  Map<String, int> _byPriority = {};
+  final Set<String> _expanded = {'urgent'}; // which headings are open
+  bool _openedFirst = false; // opened the first non-empty heading once
 
   @override
   void initState() {
@@ -142,6 +146,17 @@ class _TicketsListState extends State<TicketsList> {
           ..clear()
           ..addAll(List<Map<String, dynamic>>.from(results[0]['tickets'] as List));
         _total = results[0]['total'] as int;
+        _byPriority = {
+          for (final e in ((results[0]['byPriority'] as Map?) ?? const {}).entries) e.key.toString(): (e.value as num).toInt(),
+        };
+        // No urgent tickets? Open the first heading that has some (only the first time).
+        if (!_openedFirst && _byPriority.isNotEmpty) {
+          _openedFirst = true;
+          if ((_byPriority['urgent'] ?? 0) == 0) {
+            final first = ['high', 'medium', 'low'].where((p) => (_byPriority[p] ?? 0) > 0);
+            if (first.isNotEmpty) _expanded.add(first.first);
+          }
+        }
         _page = 1;
         if (results.length > 1) _followUpsDue = results[1]['count'] as int;
       });
@@ -149,6 +164,18 @@ class _TicketsListState extends State<TicketsList> {
       setState(() => _error = e.message);
     }
     if (mounted) setState(() => _loading = false);
+  }
+
+  /// "Show more" under a heading: keep loading pages until more of that priority arrive.
+  Future<void> _loadMoreOf(String priority) async {
+    final want = _byPriority[priority] ?? 0;
+    int have() => _tickets.where((t) => t['priority'] == priority).length;
+    final before = have();
+    while (mounted && have() < want && _tickets.length < _total && have() < before + _pageSize) {
+      final pages = _page;
+      await _loadMore();
+      if (_page == pages) break; // nothing new (error): stop
+    }
   }
 
   Future<void> _loadMore() async {
@@ -215,6 +242,70 @@ class _TicketsListState extends State<TicketsList> {
     } catch (e) {
       if (mounted) showError(context, e);
     }
+  }
+
+  /// One priority heading: "▾ Urgent (3)". Tap to open or close.
+  Widget _groupHeader(String p) {
+    final open = _expanded.contains(p);
+    final color = TicketUi.priorityColor(p);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: TicketUi.priorityBg(p),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: color.withValues(alpha: 0.6)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => setState(() => open ? _expanded.remove(p) : _expanded.add(p)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(children: [
+              AnimatedRotation(
+                turns: open ? 0 : -0.25,
+                duration: const Duration(milliseconds: 180),
+                child: Icon(Icons.expand_more, color: color),
+              ),
+              const SizedBox(width: 6),
+              Icon(Icons.circle, size: 12, color: color),
+              const SizedBox(width: 8),
+              Text(TicketUi.priorityLabel(p), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: color)),
+              const SizedBox(width: 6),
+              Text('(${_byPriority[p]})', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// A ticket card; admins can swipe it left to the trash.
+  Widget _card(Map<String, dynamic> t, bool isAdmin) {
+    if (!isAdmin) return TicketCard(ticket: t, onTap: () => _open(t['id'].toString()));
+    return Dismissible(
+      key: ValueKey('t-${t['id']}'),
+      direction: DismissDirection.endToStart,
+      background: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        decoration: BoxDecoration(color: Theme.of(context).colorScheme.error, borderRadius: BorderRadius.circular(14)),
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 20),
+        child: const Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.delete_outline, color: Colors.white),
+          SizedBox(width: 6),
+          Text('Trash', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+        ]),
+      ),
+      confirmDismiss: (_) => _trash(t),
+      onDismissed: (_) => setState(() {
+        _tickets.remove(t);
+        _total -= 1;
+        final p = t['priority'] as String?;
+        if (p != null && _byPriority[p] != null) _byPriority[p] = _byPriority[p]! - 1;
+      }),
+      child: TicketCard(ticket: t, onTap: () => _open(t['id'].toString())),
+    );
   }
 
   @override
@@ -347,6 +438,26 @@ class _TicketsListState extends State<TicketsList> {
                   textAlign: TextAlign.center,
                 ),
               )
+            else if (_sort == 'priority' && _byPriority.isNotEmpty) ...[
+              // Grouped: Urgent → High → Medium → Low, each heading opens or closes.
+              for (final p in const ['urgent', 'high', 'medium', 'low'])
+                if ((_byPriority[p] ?? 0) > 0) ...[
+                  _groupHeader(p),
+                  if (_expanded.contains(p)) ...[
+                    for (final t in _tickets.where((t) => t['priority'] == p)) _card(t, isAdmin),
+                    if (_tickets.where((t) => t['priority'] == p).length < (_byPriority[p] ?? 0))
+                      Center(
+                        child: TextButton.icon(
+                          onPressed: _loadingMore ? null : () => _loadMoreOf(p),
+                          icon: const Icon(Icons.expand_more),
+                          label: Text('Show more ${TicketUi.priorityLabel(p).toLowerCase()}'),
+                        ),
+                      ),
+                    const SizedBox(height: 6),
+                  ],
+                ],
+              if (_loadingMore) const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator())),
+            ]
             else ...[
               for (final t in _tickets)
                 isAdmin

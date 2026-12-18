@@ -163,7 +163,7 @@ class AccountTab extends StatelessWidget {
             ]),
           ),
           const SizedBox(height: 16),
-          Text('${AppConfig.appName} · Developed by Vibhor',
+          Text('${AppConfig.appName} · Developed by Vibhor Jain',
               textAlign: TextAlign.center, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline)),
         ],
       ),
