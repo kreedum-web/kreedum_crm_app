@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../widgets/ui.dart';
 
@@ -191,5 +192,134 @@ class MentionText extends StatelessWidget {
     }
     if (last < text.length) spans.add(TextSpan(text: text.substring(last)));
     return SelectableText.rich(TextSpan(style: DefaultTextStyle.of(context).style, children: spans));
+  }
+}
+
+// ---- Swipe to reply (like WhatsApp) -------------------------------------------
+
+/// Short text for a comment in a reply quote: its words, or "📷 Photo" etc.
+String replySnippet(Map a) {
+  final text = (a['text'] as String? ?? '').trim();
+  if (text.isNotEmpty && text != '(attachment)' && text != '(photo)') return text;
+  final files = (a['attachments'] as List?) ?? const [];
+  final kind = files.isEmpty ? 'text' : ((files.first as Map)['type'] as String? ?? 'image');
+  return kindLabel(kind);
+}
+
+String kindLabel(String? kind) => switch (kind) {
+      'audio' => '🎤 Voice note',
+      'pdf' => '📄 PDF',
+      'link' => '🔗 Link',
+      'image' => '📷 Photo',
+      _ => '',
+    };
+
+/// Drag a comment to the right to reply to it. A reply arrow fades in; let go
+/// after about 1.5 cm and [onReply] runs (with a small vibration).
+class SwipeToReply extends StatefulWidget {
+  const SwipeToReply({super.key, required this.child, required this.onReply});
+  final Widget child;
+  final VoidCallback onReply;
+
+  @override
+  State<SwipeToReply> createState() => _SwipeToReplyState();
+}
+
+class _SwipeToReplyState extends State<SwipeToReply> with SingleTickerProviderStateMixin {
+  static const _trigger = 56.0; // how far to drag
+  static const _max = 80.0;
+  late final _c = AnimationController(vsync: this, upperBound: _max, duration: const Duration(milliseconds: 180));
+  bool _armed = false;
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragUpdate: (d) {
+        _c.value = (_c.value + d.delta.dx).clamp(0.0, _max);
+        if (!_armed && _c.value >= _trigger) {
+          _armed = true;
+          HapticFeedback.lightImpact(); // "let go now to reply"
+        } else if (_armed && _c.value < _trigger) {
+          _armed = false;
+        }
+      },
+      onHorizontalDragEnd: (_) {
+        if (_armed) widget.onReply();
+        _armed = false;
+        _c.animateTo(0, curve: Curves.easeOut);
+      },
+      onHorizontalDragCancel: () {
+        _armed = false;
+        _c.animateTo(0, curve: Curves.easeOut);
+      },
+      child: AnimatedBuilder(
+        animation: _c,
+        child: widget.child,
+        builder: (context, child) => Stack(children: [
+          Positioned(
+            left: 4,
+            top: 0,
+            bottom: 0,
+            child: Opacity(
+              opacity: (_c.value / _trigger).clamp(0.0, 1.0),
+              child: Center(
+                child: CircleAvatar(
+                  radius: 15,
+                  backgroundColor: theme.colorScheme.primaryContainer,
+                  child: Icon(Icons.reply, size: 18, color: theme.colorScheme.primary),
+                ),
+              ),
+            ),
+          ),
+          Transform.translate(offset: Offset(_c.value, 0), child: child),
+        ]),
+      ),
+    );
+  }
+}
+
+/// The quoted message: coloured bar, who wrote it, and a line of it.
+/// Used inside a reply in the timeline, and above the comment box while replying.
+class ReplyQuote extends StatelessWidget {
+  const ReplyQuote({super.key, required this.name, required this.text, this.onTap, this.onClose});
+  final String name;
+  final String text;
+  final VoidCallback? onTap; // jump to the original message
+  final VoidCallback? onClose; // cancel the reply (comment box only)
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.primary;
+    return Material(
+      color: color.withValues(alpha: 0.08),
+      borderRadius: BorderRadius.circular(8),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          decoration: BoxDecoration(border: Border(left: BorderSide(color: color, width: 4))),
+          padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+          child: Row(children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Text(name.isEmpty ? 'Message' : name, style: TextStyle(fontWeight: FontWeight.w700, color: color, fontSize: 13)),
+                Text(text.isEmpty ? '…' : text, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
+              ]),
+            ),
+            if (onClose != null)
+              IconButton(visualDensity: VisualDensity.compact, tooltip: 'Cancel reply', icon: const Icon(Icons.close, size: 18), onPressed: onClose),
+          ]),
+        ),
+      ),
+    );
   }
 }

@@ -33,6 +33,11 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
   List<Map<String, dynamic>> _timeline = [];
   String? _error;
   final _comment = TextEditingController();
+  final _commentFocus = FocusNode();
+  // Swipe-to-reply: the comment being answered, and keys to scroll back to any line.
+  Map<String, dynamic>? _replyTo;
+  final Map<String, GlobalKey> _lineKeys = {};
+  String? _flashId; // line highlighted for a moment after tapping a quote
   final List<Map<String, dynamic>> _commentPhotos = [];
   bool _sending = false;
   // @mentions: everyone you can tag, who you tagged, what you're typing after "@".
@@ -61,6 +66,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
   @override
   void dispose() {
     _comment.dispose();
+    _commentFocus.dispose();
     super.dispose();
   }
 
@@ -81,6 +87,25 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
 
   // ---- actions -------------------------------------------------------------
 
+  void _startReply(Map<String, dynamic> a) {
+    setState(() => _replyTo = a);
+    _commentFocus.requestFocus(); // keyboard opens, like WhatsApp
+  }
+
+  /// Tapped a quote: scroll to the original message and light it up briefly.
+  void _jumpTo(String id) {
+    final ctx = _lineKeys[id]?.currentContext;
+    if (ctx == null) {
+      showMessage(context, 'That message is no longer here');
+      return;
+    }
+    Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 350), alignment: 0.3, curve: Curves.easeOut);
+    setState(() => _flashId = id);
+    Future.delayed(const Duration(milliseconds: 1600), () {
+      if (mounted && _flashId == id) setState(() => _flashId = null);
+    });
+  }
+
   Future<void> _sendComment() async {
     final text = _comment.text.trim();
     if (text.isEmpty && _commentPhotos.isEmpty) return;
@@ -92,8 +117,10 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
         'text': text.isEmpty ? '(attachment)' : text,
         'attachments': _commentPhotos,
         if (tagged.isNotEmpty) 'mentions': tagged,
+        if (_replyTo != null) 'replyTo': _replyTo!['id'],
       });
       _comment.clear();
+      _replyTo = null;
       _mentions.clear();
       _mentionQuery = null;
       _commentPhotos.clear();
@@ -110,7 +137,12 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
   Future<void> _sendVoice(Map<String, dynamic> voice) async {
     setState(() => _sending = true);
     try {
-      await ApiClient.instance.post('/tickets/$_id/comments', {'text': '', 'attachments': [voice]});
+      await ApiClient.instance.post('/tickets/$_id/comments', {
+        'text': '',
+        'attachments': [voice],
+        if (_replyTo != null) 'replyTo': _replyTo!['id'], // a voice note can answer a message too
+      });
+      _replyTo = null;
       await _load();
     } catch (e) {
       if (mounted) showError(context, e);
@@ -419,7 +451,23 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
           const SizedBox(height: 20),
           Text('Timeline', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
           const SizedBox(height: 6),
-          for (final a in _timeline) _TimelineItem(activity: a, ticketId: _id, isMe: (a['by'] as Map?)?['id']?.toString() == me.id),
+          for (final a in _timeline)
+            KeyedSubtree(
+              key: _lineKeys.putIfAbsent(a['id'].toString(), () => GlobalKey()),
+              child: a['kind'] == 'comment'
+                  // Comments: swipe right to reply (like WhatsApp).
+                  ? SwipeToReply(
+                      onReply: () => _startReply(a),
+                      child: _TimelineItem(
+                        activity: a,
+                        ticketId: _id,
+                        isMe: (a['by'] as Map?)?['id']?.toString() == me.id,
+                        highlight: _flashId == a['id'].toString(),
+                        onQuoteTap: _jumpTo,
+                      ),
+                    )
+                  : _TimelineItem(activity: a, ticketId: _id, isMe: (a['by'] as Map?)?['id']?.toString() == me.id),
+            ),
         ]),
       ),
       // Comment box, stays above the keyboard.
@@ -432,6 +480,17 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
+                // Replying to…: shown above the box until sent or ✕.
+                if (_replyTo != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: ReplyQuote(
+                      name: 'Replying to ${(_replyTo!['by'] as Map?)?['name'] ?? ''}',
+                      text: replySnippet(_replyTo!),
+                      onTap: () => _jumpTo(_replyTo!['id'].toString()),
+                      onClose: () => setState(() => _replyTo = null),
+                    ),
+                  ),
                 if (_mentionQuery != null)
                   MentionSuggestions(people: _people.where((p) => p['id'].toString() != me.id).toList(), query: _mentionQuery!, onPick: _pickMention),
                 if (_commentPhotos.isNotEmpty)
@@ -475,6 +534,7 @@ class _TicketDetailScreenState extends State<TicketDetailScreen> {
                   Expanded(
                     child: TextField(
                       controller: _comment,
+                      focusNode: _commentFocus,
                       minLines: 1,
                       maxLines: 4,
                       textCapitalization: TextCapitalization.sentences,
@@ -682,8 +742,10 @@ class _Info extends StatelessWidget {
 
 /// One line of the timeline: who did what, when.
 class _TimelineItem extends StatelessWidget {
-  const _TimelineItem({required this.activity, required this.isMe, required this.ticketId});
+  const _TimelineItem({required this.activity, required this.isMe, required this.ticketId, this.highlight = false, this.onQuoteTap});
   final Map<String, dynamic> activity;
+  final bool highlight; // just jumped here from a quote
+  final ValueChanged<String>? onQuoteTap;
   final String ticketId;
   final bool isMe;
 
@@ -771,8 +833,15 @@ class _TimelineItem extends StatelessWidget {
     // For "created" the text is the description (already shown above); for "edited" it's in the headline.
     final body = (kind == 'created' || kind == 'edited') ? null : text;
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+    final quote = a['replyTo'] as Map?;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 300),
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        color: highlight ? theme.colorScheme.primary.withValues(alpha: 0.12) : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+      ),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         // Every line shows the person's photo (or initials). Events other than
         // comments get a small icon in the corner: created, approved, follow-up…
@@ -781,6 +850,16 @@ class _TimelineItem extends StatelessWidget {
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(headline, style: const TextStyle(fontWeight: FontWeight.w600)),
+            // A reply: the message it answers, tap to jump to it.
+            if (quote != null && quote['id'] != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: ReplyQuote(
+                  name: quote['byName'] as String? ?? '',
+                  text: (quote['text'] as String?)?.isNotEmpty == true ? quote['text'] as String : kindLabel(quote['kind'] as String?),
+                  onTap: onQuoteTap == null ? null : () => onQuoteTap!(quote['id'].toString()),
+                ),
+              ),
             if (body != null && body.isNotEmpty && body != '(photo)' && body != '(attachment)')
               Container(
                 margin: const EdgeInsets.only(top: 4),
